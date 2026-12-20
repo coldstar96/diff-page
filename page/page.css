@@ -73,7 +73,8 @@ tr > td.d2h-info { height: 32px; box-sizing: border-box; }
 .dp-gapbar { display: inline-flex; gap: 6px; flex: none; position: sticky; left: 8px; }
 .dp-gap { border: 1px solid var(--dp-line); background: var(--dp-bg); border-radius: 5px; padding: 0 8px; line-height: 22px; font-size: 12px; color: var(--dp-link); }
 .dp-gap:hover { background: var(--dp-hover); }
-.dp-tail { display: flex; align-items: center; height: 32px; padding-left: 8px; border-top: 1px solid var(--dp-line); background: var(--d2h-info-bg-color); }
+.dp-tail > div { flex: 1; min-width: 0; padding-left: 8px; }
+.dp-tail { display: flex; align-items: center; height: 32px; border-top: 1px solid var(--dp-line); background: var(--d2h-info-bg-color); }
 @media (prefers-color-scheme: dark) { .dp-tail { background: var(--d2h-dark-info-bg-color); } }
 
 .dp-add { color: var(--dp-add); }

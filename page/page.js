@@ -72,7 +72,7 @@
   function focusSelector(node) {
     if (node.matches('.dp-toggle')) return '.dp-toggle'
     if (node.matches('.dp-viewed input')) return '.dp-viewed input'
-    if (node.matches('button[data-gap]')) return `button[data-gap="${node.dataset.gap}"][data-action="${node.dataset.action}"]`
+    if (node.matches('button[data-gap]')) return `button[data-gap="${node.dataset.gap}"][data-action="${node.dataset.action}"][data-side="${node.dataset.side}"]`
     return null
   }
 
@@ -80,7 +80,7 @@
     const f = files[i], s = state[i], root = roots[i]
     const active = document.activeElement
     const sel = root.contains(active) ? focusSelector(active) : null
-    const gap = sel && active.dataset.gap
+    const { gap, side } = sel ? active.dataset : {}
     const target = root.querySelector('.dp-diff')
     const blocks = s.collapsed ? [] : DiffRanges.toBlocks(f, s.ranges)
     new Diff2HtmlUI(target, [{ ...f.meta, blocks }], {
@@ -91,7 +91,7 @@
     s.drawn = { mode, full: !s.collapsed }
     decorate(i)
     if (sel) {
-      const next = root.querySelector(sel) || (gap && root.querySelector(`button[data-gap="${gap}"]`)) || root.querySelector('.dp-toggle')
+      const next = root.querySelector(sel) || (gap && root.querySelector(`button[data-gap="${gap}"][data-side="${side}"]`)) || root.querySelector('.dp-toggle')
       next.focus({ preventScroll: true })
     }
   }
@@ -117,28 +117,28 @@
     addGaps(i)
   }
 
-  function gapButton(i, g, action) {
+  function gapButton(g, action, side) {
     const label = { up: `\u2191 ${STEP}`, down: `\u2193 ${STEP}`, all: `Expand all ${plural(g.size, 'line')}` }[action]
     const hint = { up: `Show ${STEP} more lines above`, down: `Show ${STEP} more lines below`, all: `Show all ${plural(g.size, 'hidden line')}` }[action]
-    return el('button', { type: 'button', class: 'dp-gap', 'data-gap': g.index, 'data-action': action, title: hint, 'aria-label': hint, text: label })
+    return el('button', { type: 'button', class: 'dp-gap', 'data-gap': g.index, 'data-action': action, 'data-side': side, title: hint, 'aria-label': hint, text: label })
   }
 
   function addGaps(i) {
     const f = files[i], s = state[i], root = roots[i]
     if (s.collapsed) return
     const n = s.ranges.length
-    const scope = root.querySelector(mode === 'split' ? '.d2h-file-side-diff' : '.d2h-file-diff')
-    const rows = scope ? [...scope.querySelectorAll('tr')].filter(tr => tr.querySelector('td.d2h-info')) : []
+    const sides = [...root.querySelectorAll(mode === 'split' ? '.d2h-file-side-diff' : '.d2h-file-diff')]
+      .map(scope => [...scope.querySelectorAll('tr')].filter(tr => tr.querySelector('td.d2h-info')))
     for (const g of DiffRanges.gaps({ ...f, ranges: s.ranges }, STEP)) {
-      const bar = el('span', { class: 'dp-gapbar' })
-      for (const a of g.actions) bar.append(gapButton(i, g, a))
+      const bars = sides.map((_, side) => el('span', { class: 'dp-gapbar' }, ...g.actions.map(a => gapButton(g, a, side))))
       if (g.index === n) {
-        root.querySelector('.d2h-file-wrapper').append(el('div', { class: 'dp-tail' }, bar))
-      } else if (rows[g.index]) {
-        const cells = rows[g.index].querySelectorAll('td.d2h-info')
-        const line = cells[cells.length - 1].querySelector('.d2h-code-line, .d2h-code-side-line')
-        if (line) line.prepend(bar)
+        root.querySelector('.d2h-file-wrapper').append(el('div', { class: 'dp-tail' }, ...bars.map(bar => el('div', {}, bar))))
+        continue
       }
+      sides.forEach((rows, side) => {
+        const line = rows[g.index] && rows[g.index].querySelector('.d2h-code-line, .d2h-code-side-line')
+        if (line) line.prepend(bars[side])
+      })
     }
   }
 
