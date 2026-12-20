@@ -1,0 +1,11 @@
+{
+  "name": "diff-page",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "bin": { "diff2html": "bin/diff2html.js" },
+  "engines": { "node": ">=22.20" },
+  "scripts": { "test": "node --test" },
+  "dependencies": { "diff2html": "3.8.17", "highlight.js": "11.12.0" },
+  "devDependencies": { "playwright-core": "^1.66.1" }
+}

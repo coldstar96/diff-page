@@ -1,0 +1,62 @@
+const { parse } = require('diff2html')
+const { isTest, matchesGlob } = require('./classify')
+
+const key = f => f.oldName + '\0' + f.newName
+const hasOld = l => l.type !== 'insert'
+const hasNew = l => l.type !== 'delete'
+const same = (a, b) => a.type === b.type && a.oldNumber === b.oldNumber && a.newNumber === b.newNumber
+
+function rangeOf(block, start) {
+  const section = /^@@[^@]*@@ ?(.*)$/.exec(block.header)
+  return {
+    start,
+    end: start + block.lines.length,
+    oldStart: block.oldStartLine + (block.lines.some(hasOld) ? 0 : 1),
+    newStart: block.newStartLine + (block.lines.some(hasNew) ? 0 : 1),
+    section: section ? section[1] : '',
+  }
+}
+
+function buildFile(file, fullFile, collapse, collapseTests, maxChars) {
+  const { blocks, ...meta } = file
+  const path = meta.isDeleted ? meta.oldName : meta.newName
+  const test = isTest(path)
+  const out = {
+    meta, path, test,
+    collapsed: (collapseTests && test) || collapse.some(g => matchesGlob(path, g)),
+    expandable: false, binary: !!meta.isBinary, lines: [], eof: {}, ranges: [],
+  }
+  if (out.binary) return out
+
+  let source = blocks, offsets = null
+  const fullLines = fullFile && fullFile.blocks.flatMap(b => b.lines)
+  if (fullLines && blocks.length && fullLines.reduce((n, l) => n + l.content.length, 0) <= maxChars) {
+    offsets = blocks.map(b => b.lines.length ? fullLines.findIndex(l => same(l, b.lines[0])) : 0)
+    if (!offsets.includes(-1)) source = null
+  }
+  if (source) {
+    let at = 0
+    for (const b of blocks) {
+      out.ranges.push(rangeOf(b, at))
+      at += b.lines.length
+    }
+  } else {
+    blocks.forEach((b, i) => out.ranges.push(rangeOf(b, offsets[i])))
+    out.expandable = true
+  }
+  for (const [i, l] of (source ? blocks.flatMap(b => b.lines) : fullLines).entries()) {
+    out.lines.push(l.content)
+    if (l.noNewline) out.eof[i] = l.noNewline
+  }
+  return out
+}
+
+function buildPayload({ normal, full, title, style, collapse = [], collapseTests = false, maxChars = 1_000_000 }) {
+  normal = normal.replaceAll('\0', '')
+  full = full.replaceAll('\0', '')
+  const fullByKey = new Map(parse(full).map(f => [key(f), f]))
+  const files = parse(normal).map(f => buildFile(f, fullByKey.get(key(f)), collapse, collapseTests, maxChars))
+  return { title, style, files }
+}
+
+module.exports = { buildPayload }

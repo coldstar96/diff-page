@@ -1,0 +1,224 @@
+;(function () {
+  const payload = JSON.parse(document.getElementById('payload').textContent)
+  const files = payload.files
+  const STEP = 20
+  const state = files.map(f => ({ ranges: f.ranges, collapsed: f.collapsed, viewed: false, drawn: null }))
+  let mode = payload.style
+  const roots = []
+
+  function el(tag, attrs, ...kids) {
+    const e = document.createElement(tag)
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === 'text') e.textContent = v
+      else e.setAttribute(k, v)
+    }
+    e.append(...kids)
+    return e
+  }
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+  const counts = (a, d, extra = '') => el('span', { class: 'dp-counts' }, el('span', { class: 'dp-add', text: `+${a}` }), ' ', el('span', { class: 'dp-del', text: `\u2212${d}` }), extra)
+  const sum = list => list.reduce((t, f) => [t[0] + f.meta.addedLines, t[1] + f.meta.deletedLines], [0, 0])
+
+  function buildCommits() {
+    const { commits, uncommitted } = payload
+    if (!commits.length) return null
+    const box = el('details', { id: 'commits' }, el('summary', { text: plural(commits.length, 'commit') }))
+    if (commits.length <= 10) box.open = true
+    for (const c of commits) {
+      const head = [el('code', { class: 'dp-sha', text: c.sha }), ' ', el('span', { class: 'dp-subject', text: c.subject })]
+      if (!c.body) {
+        box.append(el('div', { class: 'dp-commit' }, ...head))
+        continue
+      }
+      const d = el('details', { class: 'dp-commit' }, el('summary', {}, ...head), el('pre', { class: 'dp-msg', text: c.body }))
+      if (commits.length === 1) d.open = true
+      box.append(d)
+    }
+    if (uncommitted) box.append(el('div', { class: 'dp-uncommitted', text: '+ uncommitted changes' }))
+    return box
+  }
+
+  function buildTotals() {
+    const groups = [['code', files.filter(f => !f.test)], ['tests', files.filter(f => f.test)], ['total', files]]
+    const box = el('div', { id: 'totals' })
+    for (const [name, list] of groups) {
+      const [a, d] = sum(list)
+      const g = el('div', { 'data-group': name })
+      g.append(el('strong', { text: name[0].toUpperCase() + name.slice(1) }), ' ', counts(a, d, ` \u00b7 ${plural(list.length, 'file')}`))
+      box.append(g)
+    }
+    return box
+  }
+
+  function buildList() {
+    if (payload.summary === 'hidden') return null
+    const box = el('details', { id: 'files' }, el('summary', { text: `Files changed (${files.length})` }))
+    if (payload.summary === 'open') box.open = true
+    for (const [name, isTest] of [['Code', false], ['Tests', true]]) {
+      const ul = el('ul')
+      files.forEach((f, i) => {
+        if (f.test === isTest) ul.append(el('li', {}, el('a', { href: '#dp-file-' + i, 'data-index': i, text: f.path }), ' ', counts(f.meta.addedLines, f.meta.deletedLines)))
+      })
+      if (ul.children.length) box.append(el('h3', { text: name }), ul)
+    }
+    return box
+  }
+
+  function needsDraw(i) {
+    const s = state[i]
+    return !s.drawn || s.drawn.mode !== mode || (!s.collapsed && !s.drawn.full)
+  }
+
+  function focusSelector(node) {
+    if (node.matches('.dp-toggle')) return '.dp-toggle'
+    if (node.matches('.dp-viewed input')) return '.dp-viewed input'
+    if (node.matches('button[data-gap]')) return `button[data-gap="${node.dataset.gap}"][data-action="${node.dataset.action}"]`
+    return null
+  }
+
+  function drawFile(i) {
+    const f = files[i], s = state[i], root = roots[i]
+    const active = document.activeElement
+    const sel = root.contains(active) ? focusSelector(active) : null
+    const gap = sel && active.dataset.gap
+    const target = root.querySelector('.dp-diff')
+    const blocks = s.collapsed ? [] : DiffRanges.toBlocks(f, s.ranges)
+    new Diff2HtmlUI(target, [{ ...f.meta, blocks }], {
+      outputFormat: mode === 'split' ? 'side-by-side' : 'line-by-line',
+      drawFileList: false, fileListToggle: false, fileContentToggle: false,
+      colorScheme: 'auto', diffStyle: payload.diffStyle,
+    }).draw()
+    s.drawn = { mode, full: !s.collapsed }
+    decorate(i)
+    if (sel) {
+      const next = root.querySelector(sel) || (gap && root.querySelector(`button[data-gap="${gap}"]`)) || root.querySelector('.dp-toggle')
+      next.focus({ preventScroll: true })
+    }
+  }
+
+  function syncToggle(i) {
+    const s = state[i], b = roots[i].querySelector('.dp-toggle')
+    roots[i].classList.toggle('dp-collapsed', s.collapsed)
+    b.setAttribute('aria-expanded', String(!s.collapsed))
+    b.textContent = s.collapsed ? '\u25b8' : '\u25be'
+  }
+
+  function decorate(i) {
+    const f = files[i], s = state[i], root = roots[i]
+    const header = root.querySelector('.d2h-file-header')
+    const toggle = el('button', { type: 'button', class: 'dp-toggle', 'aria-label': 'Show or hide ' + f.path, title: 'Show or hide ' + f.path })
+    header.prepend(toggle)
+    const label = header.querySelector('.d2h-file-collapse')
+    label.classList.add('dp-viewed')
+    const box = label.querySelector('input')
+    box.checked = s.viewed
+    header.insertBefore(counts(f.meta.addedLines, f.meta.deletedLines), label)
+    syncToggle(i)
+    addGaps(i)
+  }
+
+  function gapButton(i, g, action) {
+    const label = { up: `\u2191 ${STEP}`, down: `\u2193 ${STEP}`, all: `Expand all ${plural(g.size, 'line')}` }[action]
+    const hint = { up: `Show ${STEP} more lines above`, down: `Show ${STEP} more lines below`, all: `Show all ${plural(g.size, 'hidden line')}` }[action]
+    return el('button', { type: 'button', class: 'dp-gap', 'data-gap': g.index, 'data-action': action, title: hint, 'aria-label': hint, text: label })
+  }
+
+  function addGaps(i) {
+    const f = files[i], s = state[i], root = roots[i]
+    if (s.collapsed) return
+    const n = s.ranges.length
+    const scope = root.querySelector(mode === 'split' ? '.d2h-file-side-diff' : '.d2h-file-diff')
+    const rows = scope ? [...scope.querySelectorAll('tr')].filter(tr => tr.querySelector('td.d2h-info')) : []
+    for (const g of DiffRanges.gaps({ ...f, ranges: s.ranges }, STEP)) {
+      const bar = el('span', { class: 'dp-gapbar' })
+      for (const a of g.actions) bar.append(gapButton(i, g, a))
+      if (g.index === n) {
+        root.querySelector('.d2h-file-wrapper').append(el('div', { class: 'dp-tail' }, bar))
+      } else if (rows[g.index]) {
+        const cells = rows[g.index].querySelectorAll('td.d2h-info')
+        const line = cells[cells.length - 1].querySelector('.d2h-code-line, .d2h-code-side-line')
+        if (line) line.prepend(bar)
+      }
+    }
+  }
+
+  function applyGap(i, index, action) {
+    const s = state[i]
+    s.ranges = DiffRanges.expand({ ...files[i], ranges: s.ranges }, index, action, STEP)
+    drawFile(i)
+  }
+
+  function setCollapsed(i, collapsed) {
+    const s = state[i]
+    s.collapsed = collapsed
+    if (needsDraw(i)) drawFile(i)
+    else syncToggle(i)
+  }
+
+  function anchor(run) {
+    const barBottom = document.getElementById('top').getBoundingClientRect().bottom
+    const top = roots.find(r => r.getBoundingClientRect().bottom > barBottom)
+    const before = top && top.getBoundingClientRect().top
+    run()
+    if (top) window.scrollBy(0, top.getBoundingClientRect().top - before)
+  }
+
+  function setMode(next) {
+    mode = next
+    for (const b of document.querySelectorAll('#mode button')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode))
+    anchor(() => files.forEach((_, i) => drawFile(i)))
+  }
+
+  function build() {
+    const app = document.getElementById('app')
+    const modes = el('div', { id: 'mode', role: 'group', 'aria-label': 'Diff view' })
+    for (const [m, text] of [['unified', 'Unified'], ['split', 'Split']]) {
+      modes.append(el('button', { type: 'button', 'data-mode': m, 'aria-pressed': String(m === mode), text }))
+    }
+    const bar = el('header', { id: 'top' }, el('h1', { text: payload.title }), modes)
+    app.append(bar)
+    const setTop = () => document.documentElement.style.setProperty('--dp-top', bar.offsetHeight + 'px')
+    setTop()
+    new ResizeObserver(setTop).observe(bar)
+    if (!files.length) {
+      app.append(el('p', { id: 'empty', text: 'No changes' }))
+      return
+    }
+    for (const part of [buildCommits(), buildTotals(), buildList()]) if (part) app.append(part)
+    const main = el('main', { id: 'diffs' })
+    files.forEach((f, i) => {
+      const root = el('section', { class: 'dp-file', id: 'dp-file-' + i, 'data-index': i, 'data-path': f.path }, el('div', { class: 'dp-diff' }))
+      roots.push(root)
+      main.append(root)
+    })
+    app.append(main)
+    files.forEach((_, i) => drawFile(i))
+
+    modes.addEventListener('click', e => {
+      const b = e.target.closest('button[data-mode]')
+      if (b && b.dataset.mode !== mode) setMode(b.dataset.mode)
+    })
+    main.addEventListener('click', e => {
+      const root = e.target.closest('.dp-file')
+      if (!root) return
+      const i = +root.dataset.index
+      if (e.target.closest('.dp-toggle')) setCollapsed(i, !state[i].collapsed)
+      const gap = e.target.closest('button[data-gap]')
+      if (gap) applyGap(i, +gap.dataset.gap, gap.dataset.action)
+    })
+    main.addEventListener('change', e => {
+      const box = e.target.closest('.dp-viewed input')
+      if (!box) return
+      const i = +box.closest('.dp-file').dataset.index
+      state[i].viewed = box.checked
+      setCollapsed(i, box.checked)
+    })
+    const list = document.getElementById('files')
+    if (list) list.addEventListener('click', e => {
+      const a = e.target.closest('a[data-index]')
+      if (a) setCollapsed(+a.dataset.index, false)
+    })
+  }
+
+  build()
+})()
