@@ -36,15 +36,19 @@ function bodyColors(raw) {
 function collect(files, colors) {
   const runs = []
   let n = 0
+  let area = 0
   for (const file of files) {
     let open = {}
+    area++
     for (const block of file.blocks) {
       open = {}
+      area++
       for (const l of block.lines) {
         const color = colors[n++]
         const side = l.type === 'delete' ? 'old' : l.type === 'insert' ? 'new' : null
         if (!side) {
           open = {}
+          area++
           continue
         }
         const num = side === 'old' ? l.oldNumber : l.newNumber
@@ -54,7 +58,7 @@ function collect(files, colors) {
           continue
         }
         if (!r || r.color !== color || r.end + 1 !== num) {
-          r = open[side] = { file, side, color, start: num, end: num, texts: [] }
+          r = open[side] = { file, side, color, area, start: num, end: num, texts: [] }
           runs.push(r)
         }
         r.end = num
@@ -80,9 +84,22 @@ function pair(run, runs) {
     if (o.side !== opposite) continue
     for (const i of find(run, o)) hits.push({ o, i })
   }
-  if (hits.length !== 1) return null
-  const { o, i } = hits[0]
-  return { path: o.side === 'old' ? o.file.oldName : o.file.newName, line: o.start + i }
+  return hits.length === 1 ? hits[0] : null
+}
+
+const location = ({ o, i }) => ({ path: o.side === 'old' ? o.file.oldName : o.file.newName, line: o.start + i })
+
+// Same-area ends mean lines were added around the block, not that it moved.
+function dropSameArea(runs, pairs) {
+  const same = r => pairs.get(r) && pairs.get(r).o.area === r.area
+  const drop = new Set()
+  for (const r of runs) {
+    const p = pairs.get(r)
+    if (!p || !same(r)) continue
+    drop.add(r)
+    if (!pairs.get(p.o) || same(p.o)) drop.add(p.o)
+  }
+  return runs.filter(r => !drop.has(r))
 }
 
 function readMoved(cwd, gitArgs) {
@@ -92,10 +109,15 @@ function readMoved(cwd, gitArgs) {
     const colors = bodyColors(raw)
     if (files.flatMap(f => f.blocks.flatMap(b => b.lines)).length !== colors.length) return {}
     const runs = collect(files, colors)
+    const pairs = new Map(runs.map(r => [r, pair(r, runs)]))
+    const kept = dropSameArea(runs, pairs)
     const out = {}
-    for (const r of runs) {
+    for (const r of kept) {
       if (r.texts.filter(Boolean).length < MIN_LINES) continue
-      (out[key(r.file)] ||= []).push({ kind: 'moved', side: r.side, start: r.start, end: r.end, other: pair(r, runs) })
+      const p = pairs.get(r)
+      const other = p && location(p)
+      const alive = other && kept.some(o => o === p.o)
+      ;(out[key(r.file)] ||= []).push({ kind: 'moved', side: r.side, start: r.start, end: r.end, other: alive ? other : null })
     }
     return out
   } catch {

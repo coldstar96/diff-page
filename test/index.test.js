@@ -249,7 +249,7 @@ test('buildPage returns moved marks for a git range', () => {
   }
 });
 
-test('hide whitespace drops in-place reindent moves', () => {
+test('in-place reindent is no move, a reindented move across unchanged code stays one', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'index-ws-'));
   try {
     const g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
@@ -279,8 +279,8 @@ test('hide whitespace drops in-place reindent moves', () => {
     const moved = (marks) => marks.filter((m) => m.kind === 'moved');
     const ia = payload.files.findIndex((f) => f.path === 'a.js');
     const ib = payload.files.findIndex((f) => f.path === 'b.js');
-    assert.ok(moved(payload.files[ia].marks).length > 0);
-    assert.equal(moved(payload.whitespace[ia].marks).length, 0);
+    assert.equal(moved(payload.files[ia].marks).length, 0);
+    assert.equal(moved((payload.whitespace[ia] || payload.files[ia]).marks).length, 0);
     assert.ok(moved(payload.files[ib].marks).length > 0);
     assert.ok(moved((payload.whitespace[ib] || payload.files[ib]).marks).length > 0);
   } finally {

@@ -95,3 +95,79 @@ test('a one-line reindent marked moved yields no runs', () => {
   commit('one-move');
   assert.deepEqual(readMoved(dir, ['HEAD~1', 'HEAD']), {});
 });
+
+const block = (tag, pad = '') => [
+  `${pad}const ${tag}Config = loadConfigurationFromDisk("${tag}");`,
+  `${pad}const ${tag}Result = await runExpensiveOperation(${tag}Config);`,
+  `${pad}renderResultsToTheScreen(${tag}Result, ${tag}Config);`,
+  `${pad}await persistResultsToStorage(${tag}Result);`,
+].join('\n') + '\n';
+const two = (name, before, after) => {
+  git('checkout', '-q', '-b', name, 'main');
+  for (const [f, s] of Object.entries(before)) w(f, s);
+  commit(name + '-base');
+  for (const [f, s] of Object.entries(after)) w(f, s);
+  commit(name + '-change');
+  return readMoved(dir, ['HEAD~1', 'HEAD']);
+};
+const runsOf = (m) => Object.values(m).flat();
+
+test('a block that only gains lines around it is not a move', () => {
+  const m = two('around', {
+    'v.js': 'onScroll: handleScroll,\n' + block('alpha') + 'children: [\n',
+  }, {
+    'v.js': 'onScroll: handleScroll,\n' + 'const addedAbove = computeSomethingNew();\n' + block('alpha', '  ') + 'const addedBelow = computeSomethingElse();\nchildren: [\n',
+  });
+  assert.deepEqual(m, {});
+});
+
+test('a block moved past unchanged code stays moved', () => {
+  const u = body(8).replace(/filler/g, 'kept');
+  const m = two('past', {
+    'p.js': body(2) + block('beta') + u + body(2),
+  }, {
+    'p.js': body(2) + u + block('beta') + 'const addedNext = computeSomethingNew();\n' + body(2),
+  });
+  assert.equal(only(runsOf(m), 'old').length, 1);
+  assert.equal(only(runsOf(m), 'new').length, 1);
+});
+
+test('a cross-file move is not mistaken for same-area', () => {
+  const m = two('cross', {
+    'x.js': block('gamma') + body(3),
+    'y.js': body(3),
+  }, {
+    'x.js': body(3),
+    'y.js': block('gamma') + body(3),
+  });
+  assert.equal(only(m['x.js\0x.js'], 'old').length, 1);
+  assert.equal(only(m['y.js\0y.js'], 'new').length, 1);
+});
+
+test('no dangling other', () => {
+  const m = two('dangle', {
+    'd.js': body(2) + block('delta') + body(2),
+    'e.js': body(2),
+  }, {
+    'd.js': body(2) + block('delta').split('\n').slice(0, 3).map((l) => '  ' + l).join('\n') + '\n' + body(2),
+    'e.js': body(2) + block('delta'),
+  });
+  assert.ok(runsOf(m).length > 0);
+  for (const [k, runs] of Object.entries(m)) {
+    for (const r of runs) {
+      if (!r.other) continue;
+      const opp = Object.entries(m).flatMap(([k2, rs]) => rs.map((x) => ({ ...x, p: k2.split('\0')[r.side === 'old' ? 1 : 0] })));
+      assert.ok(opp.some((x) => x.side !== r.side && x.p === r.other.path && r.other.line >= x.start && r.other.line <= x.end), k);
+    }
+  }
+});
+
+test('swapped blocks stay moved', () => {
+  const u = 'const unchangedLineBetween = keepThisLineAsIs(1);\n';
+  const m = two('swap', {
+    's.js': block('eps') + u + block('zeta'),
+  }, {
+    's.js': block('zeta') + u + block('eps'),
+  });
+  assert.ok(runsOf(m).length > 0);
+});

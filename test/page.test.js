@@ -688,7 +688,7 @@ test('moved and copied code is drawn with arrows and chips', async () => {
   }
 })
 
-test('hide whitespace drops in-place reindent moves', async () => {
+test('in-place reindent draws no moved arrows in either view', async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'page-ws-'));
   try {
     const g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
@@ -710,13 +710,46 @@ test('hide whitespace drops in-place reindent moves', async () => {
     const r = spawnSync('node', [BIN, '-C', d, '-F', f, '--', 'HEAD~1..HEAD'], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr);
     const page = await open(f);
-    assert.equal(await page.locator('path.dp-arrow').count(), 1);
+    assert.equal(await page.locator('tr.dp-moved').count(), 0);
+    assert.equal(await page.locator('path.dp-arrow').count(), 0);
     await page.locator('#hide-ws').check();
     assert.equal(await page.locator('tr.dp-moved').count(), 0);
     assert.equal(await page.locator('path.dp-arrow').count(), 0);
-    assert.equal(await page.locator('#dp-marks').count(), 0);
-    await page.locator('#hide-ws').uncheck();
-    assert.equal(await page.locator('path.dp-arrow').count(), 1);
+    assert.deepEqual(page.bad, []);
+    await page.close();
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('hide whitespace keeps a reindented move across unchanged code', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'page-wsmv-'));
+  try {
+    const g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
+    const fill = Array.from({ length: 30 }, (_, i) => `const filler${i} = makeSomethingUnique(${i});`);
+    const blk = [
+      'const checkoutSummary = buildCheckoutSummary(order);',
+      'renderCheckoutSummaryToTheScreen(checkoutSummary);',
+      'trackCheckoutSummaryViewedEvent(checkoutSummary);',
+      'persistCheckoutSummaryForLater(checkoutSummary);',
+    ];
+    const put = (...parts) => fs.writeFileSync(path.join(d, 'a.js'), parts.flat().join('\n') + '\n');
+    const indentOnly = (indent) => fs.writeFileSync(path.join(d, 'c.js'), fill.map(l => indent + l).join('\n') + '\n');
+    g('init', '-q', '-b', 'main');
+    put(blk, fill);
+    indentOnly('');
+    g('add', '.');
+    g('commit', '-q', '-m', 'base');
+    put(fill, blk.map(l => '  ' + l));
+    indentOnly('  '); // a whitespace-only file makes the Hide whitespace checkbox appear
+    g('commit', '-q', '-am', 'move');
+    const f = path.join(out, 'ws-move.html');
+    const r = spawnSync('node', [BIN, '-C', d, '-F', f, '--', 'HEAD~1..HEAD'], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const page = await open(f);
+    assert.ok(await page.locator('path.dp-arrow-moved').count() > 0);
+    await page.locator('#hide-ws').check();
+    assert.ok(await page.locator('path.dp-arrow-moved').count() > 0);
     assert.deepEqual(page.bad, []);
     await page.close();
   } finally {
