@@ -7,21 +7,23 @@ const path = require('node:path')
 const { buildPage } = require('../src/index')
 const { readAssets } = require('../src/assets')
 
-const HELP = `diff2html: write one self-contained HTML page for a git diff.
+const HELP = `git-diff-page: write one self-contained HTML page for a git diff.
 
-Usage: diff2html [options] [--] <git diff args>
+Usage: git-diff-page [options] [--] <git diff args>
 
 The page shows the commit messages (when the diff is between commits), line
 counts split into code and tests, a file list, collapsible files (test files
 start collapsed), GitHub-style context expansion (up 20, down 20, expand all)
 and a Unified/Split switch. It makes no network requests.
 
+Also runs as \`git diff-page ...\` (git runs any git-* command found on PATH).
+
 Everything after the options is passed to \`git diff\`. With none, it shows
 \`-M -C HEAD\` (uncommitted changes). Put git flags and pathspecs after \`--\`:
-  diff2html master                    changes since master, in the browser
-  diff2html -F out.html -- main...HEAD   write out.html and print its path
-  diff2html master -- src/            only under src/
-  git diff main | diff2html -i stdin -F out.html   a patch (no expand buttons)
+  git-diff-page master                    changes since master, in the browser
+  git-diff-page -F out.html -- main...HEAD   write out.html and print its path
+  git-diff-page master -- src/            only under src/
+  git diff main | git-diff-page -i stdin -F out.html   a patch (no expand buttons)
 
 Options:
   -s, --style line|side          starting view: unified or split (default line)
@@ -65,7 +67,7 @@ const CHOICES = {
 }
 
 function fail(message) {
-  process.stderr.write(`diff2html: ${message}\nFor the original tool, run: npx diff2html-cli\n`)
+  process.stderr.write(`git-diff-page: ${message}\nFor the original tool, run: npx diff2html-cli\n`)
   process.exit(1)
 }
 
@@ -121,7 +123,7 @@ function main() {
   } else if (v.output === 'stdout') {
     process.stdout.write(html)
   } else {
-    const target = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'diff2html-')), 'diff.html')
+    const target = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'git-diff-page-')), 'diff.html')
     fs.writeFileSync(target, html)
     execFileSync('open', [target])
   }
@@ -130,6 +132,6 @@ function main() {
 try {
   main()
 } catch (e) {
-  process.stderr.write(`diff2html: ${e.message}\n`)
+  process.stderr.write(`git-diff-page: ${e.message}\n`)
   process.exit(1)
 }

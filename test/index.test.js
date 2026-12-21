@@ -9,7 +9,7 @@ const { readCommits, readCommitPatches } = require('../src/commits')
 const { ASSETS, readAssets } = require('../src/assets')
 const { renderPage } = require('../src/render')
 
-const BIN = path.join(__dirname, '..', 'bin', 'diff2html.js')
+const BIN = path.join(__dirname, '..', 'bin', 'git-diff-page.js')
 let dir
 
 const git = (...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' })

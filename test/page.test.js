@@ -7,7 +7,7 @@ const path = require('node:path')
 const { chromium } = require('playwright-core')
 const { isTest } = require('../src/classify')
 
-const BIN = path.join(__dirname, '..', 'bin', 'diff2html.js')
+const BIN = path.join(__dirname, '..', 'bin', 'git-diff-page.js')
 const NAME = 'Korean 한글.txt'
 let dir, out, browser
 
