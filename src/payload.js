@@ -31,7 +31,13 @@ function buildFile(file, fullFile, collapse, collapseTests, maxChars) {
   let source = blocks, offsets = null
   const fullLines = fullFile && fullFile.blocks.flatMap(b => b.lines)
   if (fullLines && blocks.length && fullLines.reduce((n, l) => n + l.content.length, 0) <= maxChars) {
-    offsets = blocks.map(b => b.lines.length ? fullLines.findIndex(l => same(l, b.lines[0])) : 0)
+    let from = 0
+    offsets = blocks.map(b => {
+      if (!b.lines.length) return 0
+      const i = fullLines.findIndex((l, j) => j >= from && same(l, b.lines[0]))
+      if (i >= 0) from = i
+      return i
+    })
     if (!offsets.includes(-1)) source = null
   }
   if (source) {

@@ -36,12 +36,19 @@ h1 { margin: 0; font-size: 20px; min-width: 0; overflow-wrap: anywhere; }
 #mode button + button { border-left: 1px solid var(--dp-line); }
 #mode button[aria-pressed="true"] { background: var(--dp-link); color: #fff; }
 
+#dp-nav { display: inline-flex; align-items: center; gap: 10px; margin-right: auto; min-width: 0; }
+#dp-nav[hidden] { display: none; }
+.dp-viewing { color: var(--dp-dim); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+#dp-all { border: 1px solid var(--dp-line); border-radius: 6px; background: var(--dp-panel); padding: 4px 12px; }
+#dp-all:hover { background: var(--dp-hover); }
 #empty { color: var(--dp-dim); }
 #commits, #files { border: 1px solid var(--dp-line); border-radius: 6px; background: var(--dp-panel); padding: 6px 12px; margin-bottom: 12px; }
 #commits summary, #files summary { cursor: pointer; font-weight: 600; }
 .dp-commit { padding: 3px 0 3px 16px; overflow-wrap: anywhere; }
 details.dp-commit { padding-left: 0; }
 details.dp-commit > summary { font-weight: 400; padding-left: 16px; }
+.dp-pick { display: inline; border: 0; background: none; padding: 1px 6px; margin-left: -6px; border-radius: 4px; text-align: left; overflow-wrap: anywhere; }
+.dp-pick:hover, .dp-pick[aria-pressed="true"] { background: var(--dp-hover); }
 .dp-sha { color: var(--dp-dim); }
 a.dp-sha { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
 .dp-pr { font-weight: 600; }

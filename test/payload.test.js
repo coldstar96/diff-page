@@ -148,3 +148,12 @@ test('no whitespace-only changes leaves whitespace empty', () => {
   assert.deepEqual([d.normalW, d.fullW], [undefined, undefined])
   assert.deepEqual(build(dir).whitespace, {})
 })
+
+test('block offsets search forward from the previous match', () => {
+  const hunk = (a, n, body) => `@@ -${a},${n} +${a},${n} @@\n${body}\n`
+  const head = 'diff --git a/f.txt b/f.txt\n--- a/f.txt\n+++ b/f.txt\n'
+  const full = head + hunk(1, 3, ' a\n b\n c') + hunk(10, 2, ' x\n y') + hunk(1, 3, ' a\n b\n c')
+  const normal = head + hunk(10, 2, ' x\n y') + hunk(2, 2, ' b\n c')
+  const [r1, r2] = buildPayload({ normal, full, title: 't', style: 'split' }).files[0].ranges
+  assert.ok(r2.start > r1.start, `${r1.start} < ${r2.start}`)
+})

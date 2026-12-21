@@ -4,11 +4,8 @@ const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { readDiffs } = require('../src/git-diff')
-const { readCommits } = require('../src/commits')
-const { addLinks } = require('../src/links')
-const { buildPayload } = require('../src/payload')
-const { renderPage } = require('../src/render')
+const { buildPage } = require('../src/index')
+const { readAssets } = require('../src/assets')
 
 const HELP = `diff2html: write one self-contained HTML page for a git diff.
 
@@ -104,22 +101,19 @@ function main() {
   if (v.help) return process.stdout.write(HELP)
   if (v.version) return console.log(require('../package.json').version)
   const cwd = path.resolve(v.C || '.')
-  const common = { title: v.title || branch(cwd) || 'Diff', style: v.style === 'side' ? 'split' : 'unified', collapse: v.collapse, collapseTests: v['collapse-tests'] }
-  let payload
+  const opts = { title: v.title || branch(cwd) || 'Diff', style: v.style === 'side' ? 'split' : 'unified', collapse: v.collapse, collapseTests: v['collapse-tests'], summary: v.summary, diffStyle: v.diffStyle }
+  let html
   try {
     if (v.input === 'command') {
-      const args = gitArgs.length ? gitArgs : ['-M', '-C', 'HEAD']
-      const rc = readCommits(cwd, args)
-      payload = { ...buildPayload({ ...readDiffs(cwd, args), ...common }), ...rc, commits: addLinks(cwd, rc.commits) }
+      html = buildPage({ ...opts, cwd, gitArgs: gitArgs.length ? gitArgs : ['-M', '-C', 'HEAD'] }, readAssets()).html
     } else {
-      const normal = v.input === 'stdin' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(gitArgs[0] || fail('-i file needs a patch file argument'), 'utf8')
-      payload = { ...buildPayload({ normal, full: '', ...common }), commits: [], uncommitted: false }
+      const patch = v.input === 'stdin' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(gitArgs[0] || fail('-i file needs a patch file argument'), 'utf8')
+      html = buildPage({ ...opts, patch }, readAssets()).html
     }
   } catch (e) {
     if (e.stderr && typeof e.status === 'number') process.exit(1)
     throw e
   }
-  const html = renderPage({ ...payload, summary: v.summary, diffStyle: v.diffStyle })
   if (v.file) {
     const target = path.resolve(v.file)
     fs.writeFileSync(target, html)

@@ -47,16 +47,17 @@ test('merge commit B^! excludes every parent', () => {
 });
 
 const EMPTY = { commits: [], uncommitted: false };
+const plain = ({ commits, uncommitted }) => ({ commits, uncommitted });
 
 test('HEAD, no revision and flags only give the empty result', () => {
   for (const args of [['HEAD'], ['--cached', 'HEAD'], [], ['-M', '-U10']]) {
-    assert.deepStrictEqual(readCommits(dir, args), EMPTY, args.join(' '));
+    assert.deepStrictEqual(plain(readCommits(dir, args)), EMPTY, args.join(' '));
   }
 });
 
 test('bad revision gives the empty result', () => {
-  assert.deepStrictEqual(readCommits(dir, ['nope..HEAD']), EMPTY);
-  assert.deepStrictEqual(readCommits(dir, ['nope']), EMPTY);
+  assert.deepStrictEqual(plain(readCommits(dir, ['nope..HEAD'])), EMPTY);
+  assert.deepStrictEqual(plain(readCommits(dir, ['nope'])), EMPTY);
 });
 
 test('single revision lists commits since it, clean tree', () => {
@@ -76,7 +77,7 @@ test('single revision with a modified tracked file is uncommitted', () => {
 test('unborn HEAD gives the empty result', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'commits-empty-'));
   execFileSync('git', ['-C', d, 'init', '-q']);
-  assert.deepStrictEqual(readCommits(d, ['HEAD~']), EMPTY);
+  assert.deepStrictEqual(plain(readCommits(d, ['HEAD~'])), EMPTY);
   fs.rmSync(d, { recursive: true, force: true });
 });
 
