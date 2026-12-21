@@ -9,7 +9,7 @@ export interface BuildPageOptions {
   summary?: 'open' | 'closed' | 'hidden'
   diffStyle?: 'word' | 'char'
   csp?: boolean
-  untracked?: boolean
+  untracked?: boolean | string[]
   maxBytes?: number
   maxFullBytes?: number
   links?: boolean

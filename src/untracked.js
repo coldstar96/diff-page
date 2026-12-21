@@ -35,9 +35,10 @@ function patchFor(root, p) {
   }
 }
 
-function untrackedPatches(root) {
-  const listed = execFileSync('git', ['-C', root, 'ls-files', '--others', '--exclude-standard', '-z'], { encoding: 'utf8', maxBuffer: 1 << 30 })
-    .split('\0').filter(Boolean)
+const listUntracked = root => execFileSync('git', ['-C', root, 'ls-files', '--others', '--exclude-standard', '-z'], { encoding: 'utf8', maxBuffer: 1 << 30 })
+  .split('\0').filter(Boolean)
+
+function untrackedPatches(root, listed = listUntracked(root)) {
   const paths = listed.filter(p => !/[\r\n]/.test(p)).slice(0, MAX_FILES)
   return { text: paths.map(p => patchFor(root, p)).join(''), omitted: listed.length - paths.length }
 }

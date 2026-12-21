@@ -34,7 +34,7 @@ function buildPage(opts, assets) {
     const marks = readMarks(cwd, o.gitArgs, diffs.normal)
     const marksW = diffs.normalW === undefined ? marks : whitespaceMarks(cwd, o.gitArgs, diffs.normalW, marks)
     if (o.untracked) {
-      const { text, omitted } = untrackedPatches(cwd)
+      const { text, omitted } = untrackedPatches(cwd, Array.isArray(o.untracked) ? o.untracked : undefined)
       diffs.normal += text
       if (diffs.normalW !== undefined) diffs.normalW += text
       if (omitted > 0) {

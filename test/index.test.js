@@ -86,6 +86,13 @@ test('untracked included with title suffix', () => {
   assert.deepEqual(r2.warnings, [{ msg: 'untracked-capped', fields: { omitted: 1 } }])
 })
 
+test('untracked list replaces the git listing', () => {
+  const { d } = mkRepo()
+  untrackedFiles(d, 2)
+  const res = buildPage({ cwd: d, ...args, untracked: ['u0001.txt'] }, readAssets())
+  assert.deepEqual(payloadOf(res.html).files.map(f => f.path).sort(), ['a.txt', 'u0001.txt'])
+})
+
 test('untracked capped at 200', () => {
   const { d } = mkRepo()
   untrackedFiles(d, 1000)
