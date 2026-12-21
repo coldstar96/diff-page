@@ -224,7 +224,8 @@
     const len = r.end - r.start + 1
     if (!o) return chip(r.kind, 'Moved', null)
     const out = r.kind === 'moved' && r.side === 'old'
-    return chip(r.kind, `${out ? '\u2192' : '\u2190 from'} ${o.path} line ${o.line}`, targetOf(f, r), o.line, len)
+    const verb = r.kind === 'moved' ? 'Moved' : 'Copied'
+    return chip(r.kind, `${out ? `\u2192 ${verb} to` : `\u2190 ${verb} from`} ${o.path} line ${o.line}`, targetOf(f, r), o.line, len)
   }
 
   function markMoves(i) {
@@ -274,24 +275,33 @@
     for (const c of cands) for (const e of [c.p.from, c.p.to]) for (let n = 0; n < c.p.len; n++) covered.add(e.side + (e.start + n))
     s.arrows = cands
 
-    const put = (list, node) => {
+    const labelRow = tr => {
+      const prev = tr.previousElementSibling
+      if (prev && prev.classList.contains('dp-label-row')) return prev
+      const row = el('tr', { class: 'dp-label-row' }, el('td', { class: split ? 'd2h-code-side-linenumber' : 'd2h-code-linenumber' }), el('td', {}, el('div', { class: split ? 'd2h-code-side-line' : 'd2h-code-line' })))
+      tr.before(row)
+      return row
+    }
+    const put = (side, list, node) => {
       if (!list.length) return
-      const line = list[0].tr.querySelector('.d2h-code-line, .d2h-code-side-line')
+      const col = split && side === 'new' ? 1 : 0
+      if (split) labelRow(tables[1 - col][list[0].idx])
+      const line = labelRow(list[0].tr).querySelector('div')
       let box = line.querySelector('.dp-chips')
-      if (!box) line.prepend(box = el('span', { class: 'dp-chips' }))
+      if (!box) line.append(box = el('span', { class: 'dp-chips' }))
       box.append(node)
     }
     for (const r of f.marks) {
       const len = r.end - r.start + 1
       let hit = false
       for (let n = 0; n < len; n++) if (covered.has(r.side + (r.start + n))) hit = true
-      if (!hit) put(rowsFor(r.side, r.start, len), runChip(f, r))
+      if (!hit) put(r.side, rowsFor(r.side, r.start, len), runChip(f, r))
     }
     for (const { g, k, r } of sources) {
       const len = r.end - r.start + 1
       let hit = false
       for (let n = 0; n < len; n++) if (covered.has('new' + (r.other.line + n))) hit = true
-      if (!hit) put(rowsFor('new', r.other.line, len), chip('copied', `\u2192 ${g.meta.newName} line ${r.start}`, { k, side: 'new' }, r.start, len))
+      if (!hit) put('new', rowsFor('new', r.other.line, len), chip('copied', `\u2192 Copied to ${g.meta.newName} line ${r.start}`, { k, side: 'new' }, r.start, len))
     }
     root.classList.toggle('dp-has-arrows', cands.length > 0)
     if (!cands.length) return

@@ -625,18 +625,18 @@ test('moved and copied code is drawn with arrows and chips', async () => {
 
       assert.equal(await b.locator('tr.dp-moved').count(), 9)
       assert.equal(await a.locator('.dp-toggle').getAttribute('aria-expanded'), 'false')
-      await b.getByRole('button', { name: '\u2190 from a.js line 41' }).click()
+      await b.getByRole('button', { name: '\u2190 Moved from a.js line 41' }).click()
       assert.equal(await a.locator('.dp-toggle').getAttribute('aria-expanded'), 'true')
       const flashed = a.locator('tr.dp-flash')
       assert.equal(await flashed.count(), 9)
       assert.match(await flashed.first().locator('td').first().innerText(), /\b41\b/)
       const box = await flashed.first().boundingBox()
       assert.ok(box.y >= 0 && box.y + box.height <= 900, JSON.stringify(box))
-      assert.deepEqual(await a.locator('.dp-chip').allTextContents(), ['\u2192 b.js line 61'])
+      assert.deepEqual(await a.locator('.dp-chip').allTextContents(), ['\u2192 Moved to b.js line 61'])
 
       assert.equal(await d.locator('tr.dp-copied').count(), 6)
       assert.equal(await d.locator('tr.dp-moved').count(), 0)
-      assert.deepEqual(await d.locator('button.dp-chip').allTextContents(), ['\u2190 from c.js line 6'])
+      assert.deepEqual(await d.locator('button.dp-chip').allTextContents(), ['\u2190 Copied from c.js line 6'])
       assert.equal(await d.locator('span.dp-chip').count(), 0)
 
       assert.equal(await f.locator('path.dp-arrow-moved').count(), 2)
@@ -657,7 +657,7 @@ test('moved and copied code is drawn with arrows and chips', async () => {
       }
 
       assert.equal(await gj.locator('path.dp-arrow-copied').count(), 0)
-      await gj.getByRole('button', { name: '\u2190 from g.js line 1' }).click()
+      await gj.getByRole('button', { name: '\u2190 Copied from g.js line 1' }).click()
       assert.equal(await gj.locator('path.dp-arrow-copied').count(), 1)
       assert.notEqual(await gj.locator('path.dp-arrow-copied').evaluate(p => getComputedStyle(p).strokeDasharray), 'none')
       assert.equal(await gj.locator('tr.dp-copysrc:not(.dp-peer)').count(), 6)
@@ -683,6 +683,16 @@ test('moved and copied code is drawn with arrows and chips', async () => {
       assert.match(await page.locator('tr.dp-copied > td:first-child').first().evaluate(e => { e.style.animation = 'none'; return getComputedStyle(e).boxShadow }), /4px/);
       assert.equal(await page.locator('#dp-marks').innerText(), 'Moved 21 lines \u00b7 Copied 12 lines')
 
+      assert.ok(await page.locator('.dp-chip').count() > 0);
+      assert.equal(await page.locator('tr:not(.dp-label-row) .dp-chip').count(), 0);
+      assert.equal(await page.locator('tr.dp-label-row .dp-chip').count(), await page.locator('.dp-chip').count());
+      assert.equal(await page.locator('.d2h-code-line .dp-chip, .d2h-code-side-line .dp-chip').evaluateAll(es => es.filter(e => !e.closest('tr.dp-label-row')).length), 0);
+      if (split) {
+        for (const id of ['b.js', 'd.js', 'g.js']) {
+          const n = await file(page, id).locator('.d2h-file-side-diff').evaluateAll(es => es.map(e => e.querySelectorAll('tr').length));
+          assert.equal(n[0], n[1], id);
+        }
+      }
       const before = [await page.locator('path.dp-arrow').count(), await page.locator('tr.dp-moved').count(), await page.locator('.dp-chip').count()]
       await page.locator('#show-moves').uncheck()
       assert.equal(await page.locator(sel).count(), 0)
@@ -832,7 +842,7 @@ test('copy chips jump to unchanged source files', async () => {
       assert.equal(await src.locator('.dp-toggle').getAttribute('aria-expanded'), 'false')
       assert.equal(await page.locator('#files summary').innerText(), 'Files changed (1)')
       assert.match(await page.locator('[data-group=total]').innerText(), /1 file$/)
-      await file(page, 'b.js').getByRole('button', { name: '\u2190 from lib/a.js line 31' }).click()
+      await file(page, 'b.js').getByRole('button', { name: '\u2190 Copied from lib/a.js line 31' }).click()
       assert.equal(await src.locator('.dp-toggle').getAttribute('aria-expanded'), 'true')
       assert.equal(await src.locator('.d2h-tag').first().innerText(), 'SOURCE')
       assert.equal(await src.locator('tr.dp-flash').count(), 6)

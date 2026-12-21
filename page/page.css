@@ -113,7 +113,8 @@ svg.dp-arrows { position: absolute; left: 0; top: 0; width: 100%; height: 100%; 
 .dp-has-arrows .d2h-file-side-diff { flex: 1 1 0; min-width: 0; width: auto; }
 .dp-has-arrows .d2h-file-diff { margin-left: 72px; }
 
-.dp-chips { float: right; position: sticky; right: 8px; display: flex; gap: 6px; max-width: 45%; margin-left: 12px; }
+tr.dp-label-row > td { height: 20px; padding-top: 1px; padding-bottom: 1px; border: 0; box-sizing: border-box; }
+.dp-chips { position: sticky; left: 8px; display: inline-flex; gap: 6px; max-width: calc(100% - 16px); }
 .dp-chips > .dp-chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .dp-chip { padding: 0 8px; border: 1px solid currentColor; border-radius: 10px; background: var(--dp-panel); font: 11px/16px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; white-space: nowrap; user-select: none; }
 .dp-chip-moved { color: var(--dp-moved); }
