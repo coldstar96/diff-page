@@ -636,8 +636,8 @@ test('moved and copied code is drawn with arrows and chips', async () => {
 
       assert.equal(await d.locator('tr.dp-copied').count(), 6)
       assert.equal(await d.locator('tr.dp-moved').count(), 0)
-      assert.deepEqual(await d.locator('span.dp-chip').allTextContents(), ['\u2190 from c.js line 6'])
-      assert.equal(await d.locator('button.dp-chip').count(), 0)
+      assert.deepEqual(await d.locator('button.dp-chip').allTextContents(), ['\u2190 from c.js line 6'])
+      assert.equal(await d.locator('span.dp-chip').count(), 0)
 
       assert.equal(await f.locator('path.dp-arrow-moved').count(), 2)
       assert.equal(await f.locator('.dp-chip').count(), 0)
@@ -808,3 +808,39 @@ test('commit views draw their own moved arrows', async () => {
     fs.rmSync(d, { recursive: true, force: true })
   }
 });
+
+test('copy chips jump to unchanged source files', async () => {
+  const sd = fs.mkdtempSync(path.join(os.tmpdir(), 'page-src-'))
+  try {
+    const g = (...a) => execFileSync('git', ['-C', sd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' })
+    const fill = (tag, n) => Array.from({ length: n }, (_, i) => `const ${tag}${i} = makeSomethingUnique(${i});`)
+    const block = fill('copied', 6)
+    fs.mkdirSync(path.join(sd, 'lib'))
+    g('init', '-q', '-b', 'main')
+    fs.writeFileSync(path.join(sd, 'lib/a.js'), [...fill('p', 30), ...block, ...fill('q', 30)].join('\n') + '\n')
+    g('add', '.')
+    g('commit', '-q', '-m', 'base')
+    fs.writeFileSync(path.join(sd, 'b.js'), [...fill('b', 5), ...block].join('\n') + '\n')
+    g('add', '.')
+    g('commit', '-q', '-m', 'copy')
+    for (const style of ['line', 'side']) {
+      const f = path.join(out, 'src-' + style + '.html')
+      const r = spawnSync('node', [BIN, '-C', sd, '-F', f, '-s', style, '--', 'HEAD~1..HEAD'], { encoding: 'utf8' })
+      assert.equal(r.status, 0, r.stderr)
+      const page = await open(f)
+      const src = file(page, 'lib/a.js')
+      assert.equal(await src.locator('.dp-toggle').getAttribute('aria-expanded'), 'false')
+      assert.equal(await page.locator('#files summary').innerText(), 'Files changed (1)')
+      assert.match(await page.locator('[data-group=total]').innerText(), /1 file$/)
+      await file(page, 'b.js').getByRole('button', { name: '\u2190 from lib/a.js line 31' }).click()
+      assert.equal(await src.locator('.dp-toggle').getAttribute('aria-expanded'), 'true')
+      assert.equal(await src.locator('.d2h-tag').first().innerText(), 'SOURCE')
+      assert.equal(await src.locator('tr.dp-flash').count(), 6)
+      assert.equal(await src.locator('.dp-counts').count(), 0)
+      assert.deepEqual(page.bad, [])
+      await page.close()
+    }
+  } finally {
+    fs.rmSync(sd, { recursive: true, force: true })
+  }
+})

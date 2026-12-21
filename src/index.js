@@ -3,10 +3,12 @@ const { readCommits, readCommitPatches } = require('./commits')
 const { addLinks } = require('./links')
 const { buildPayload } = require('./payload')
 const { readMarks, whitespaceMarks } = require('./marks')
+const { readSources } = require('./sources')
 const { renderPage } = require('./render')
 const { untrackedPatches } = require('./untracked')
 
 const MAX_VIEWS = 100
+const SOURCE_TOTAL = 5 << 20
 const DEFAULTS = {
   style: 'unified', collapse: [], collapseTests: true, summary: 'open', diffStyle: 'word',
   csp: false, untracked: false, maxBytes: Infinity, maxFullBytes: Infinity, links: true, commitCopies: false,
@@ -54,11 +56,13 @@ function buildPage(opts, assets) {
         }
       }
     }
-    payload = { ...buildPayload({ ...diffs, ...common, title, marks, marksW }), ...rc, commits }
+    const budget = { maxChars: 1_000_000, total: Math.min(SOURCE_TOTAL, o.maxFullBytes) }
+    const sources = files => readSources(cwd, o.gitArgs, marks, files, budget)
+    payload = { ...buildPayload({ ...diffs, ...common, title, marks, marksW, sources }), ...rc, commits }
   }
   if (o.uncommitted !== undefined) payload.uncommitted = o.uncommitted
   const html = renderPage({ ...payload, summary: o.summary, diffStyle: o.diffStyle }, assets, { csp: o.csp })
-  return { html, files: payload.files.length, title, warnings }
+  return { html, files: payload.files.filter(f => !f.source).length, title, warnings }
 }
 
 module.exports = { buildPage }

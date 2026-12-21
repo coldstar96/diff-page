@@ -53,7 +53,7 @@
   }
 
   function buildTotals(box = el('div', { id: 'totals' })) {
-    const all = visible()
+    const all = visible().filter(([f]) => !f.source)
     const groups = [['code', all.filter(([f]) => !f.test)], ['tests', all.filter(([f]) => f.test)], ['total', all]]
     box.replaceChildren()
     for (const [name, list] of groups) {
@@ -73,12 +73,12 @@
   }
 
   function buildList(box = el('details', { id: 'files' })) {
-    const all = visible()
+    const all = visible().filter(([f]) => !f.source)
     box.replaceChildren(el('summary', { text: `Files changed (${all.length})` }))
-    for (const [name, isTest] of [['Code', false], ['Tests', true]]) {
+    for (const [name, isTest] of [['Code', false], ['Tests', true], ['Copy sources', null]]) {
       const ul = el('ul')
-      for (const [f, i] of all) {
-        if (f.test === isTest) ul.append(el('li', {}, el('a', { href: '#dp-file-' + i, 'data-index': i, text: f.path }), ' ', counts(f.meta.addedLines, f.meta.deletedLines)))
+      for (const [f, i] of isTest === null ? visible().filter(([f]) => f.source) : all) {
+        if (isTest === null || f.test === isTest) ul.append(el('li', {}, el('a', { href: '#dp-file-' + i, 'data-index': i, text: f.path }), ...(f.source ? [] : [' ', counts(f.meta.addedLines, f.meta.deletedLines)])))
       }
       if (ul.children.length) box.append(el('h3', { text: name }), ul)
     }
@@ -134,7 +134,8 @@
     label.classList.add('dp-viewed')
     const box = label.querySelector('input')
     box.checked = s.viewed
-    header.insertBefore(counts(f.meta.addedLines, f.meta.deletedLines), label)
+    if (f.source) header.querySelector('.d2h-tag').textContent = 'SOURCE'
+    else header.insertBefore(counts(f.meta.addedLines, f.meta.deletedLines), label)
     syncToggle(i)
     addGaps(i)
     markMoves(i)
@@ -214,8 +215,8 @@
   }
 
   function chip(kind, text, target, line, count) {
-    if (!target) return el('span', { class: `dp-chip dp-chip-${kind}`, text })
-    return el('button', { type: 'button', class: `dp-chip dp-chip-${kind}`, 'data-target': target.k, 'data-side': target.side, 'data-line': line, 'data-count': count, text })
+    if (!target) return el('span', { class: `dp-chip dp-chip-${kind}`, title: text, text })
+    return el('button', { type: 'button', class: `dp-chip dp-chip-${kind}`, title: text, 'data-target': target.k, 'data-side': target.side, 'data-line': line, 'data-count': count, text })
   }
 
   function runChip(f, r) {
@@ -273,7 +274,13 @@
     for (const c of cands) for (const e of [c.p.from, c.p.to]) for (let n = 0; n < c.p.len; n++) covered.add(e.side + (e.start + n))
     s.arrows = cands
 
-    const put = (list, node) => list.length && list[0].tr.querySelector('.d2h-code-line, .d2h-code-side-line').prepend(node)
+    const put = (list, node) => {
+      if (!list.length) return
+      const line = list[0].tr.querySelector('.d2h-code-line, .d2h-code-side-line')
+      let box = line.querySelector('.dp-chips')
+      if (!box) line.prepend(box = el('span', { class: 'dp-chips' }))
+      box.append(node)
+    }
     for (const r of f.marks) {
       const len = r.end - r.start + 1
       let hit = false
