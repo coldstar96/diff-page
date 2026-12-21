@@ -688,6 +688,42 @@ test('moved and copied code is drawn with arrows and chips', async () => {
   }
 })
 
+test('hide whitespace drops in-place reindent moves', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'page-ws-'));
+  try {
+    const g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
+    const fill = Array.from({ length: 30 }, (_, i) => `const filler${i} = makeSomethingUnique(${i});`);
+    const body = [
+      '  const total = items.reduce((a, b) => a + b.price, 0);',
+      '  applyDiscountToEveryItem(items, total);',
+      '  const tax = calculateTaxForRegion(total);',
+      '  logger.info("computed total", total, tax);',
+    ];
+    const put = (...parts) => fs.writeFileSync(path.join(d, 'a.js'), parts.flat().join('\n') + '\n');
+    g('init', '-q', '-b', 'main');
+    put(body, fill);
+    g('add', '.');
+    g('commit', '-q', '-m', 'base');
+    put('if (items.length) {', body.map(l => '  ' + l), '}', fill);
+    g('commit', '-q', '-am', 'reindent');
+    const f = path.join(out, 'ws-reindent.html');
+    const r = spawnSync('node', [BIN, '-C', d, '-F', f, '--', 'HEAD~1..HEAD'], { encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    const page = await open(f);
+    assert.equal(await page.locator('path.dp-arrow').count(), 1);
+    await page.locator('#hide-ws').check();
+    assert.equal(await page.locator('tr.dp-moved').count(), 0);
+    assert.equal(await page.locator('path.dp-arrow').count(), 0);
+    assert.equal(await page.locator('#dp-marks').count(), 0);
+    await page.locator('#hide-ws').uncheck();
+    assert.equal(await page.locator('path.dp-arrow').count(), 1);
+    assert.deepEqual(page.bad, []);
+    await page.close();
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
 test('commit views draw their own moved arrows', async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'page-mv-'))
   try {

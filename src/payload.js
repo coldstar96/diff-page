@@ -62,13 +62,13 @@ function buildAll(normal, full, opts, marks) {
   return parse(normal).map(f => ({ key: key(f), file: { ...buildFile(f, fullByKey.get(key(f)), ...opts), marks: marks[key(f)] || [] } }))
 }
 
-function buildPayload({ normal, full, normalW, fullW, title, style, collapse = [], collapseTests = false, maxChars = 1_000_000, marks = {} }) {
+function buildPayload({ normal, full, normalW, fullW, title, style, collapse = [], collapseTests = false, maxChars = 1_000_000, marks = {}, marksW = marks }) {
   const strip = s => s === undefined ? s : s.replaceAll('\0', '')
   const opts = [collapse, collapseTests, maxChars]
   const files = buildAll(strip(normal), strip(full), opts, marks)
   const whitespace = {}
   if (normalW !== undefined) {
-    const byKey = new Map(buildAll(strip(normalW), strip(fullW), opts, marks).map(f => [f.key, f.file]))
+    const byKey = new Map(buildAll(strip(normalW), strip(fullW), opts, marksW).map(f => [f.key, f.file]))
     files.forEach((f, i) => {
       const w = byKey.get(f.key) || null
       if (!w || JSON.stringify(w) !== JSON.stringify(f.file)) whitespace[i] = w

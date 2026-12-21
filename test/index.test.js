@@ -248,3 +248,42 @@ test('buildPage returns moved marks for a git range', () => {
     fs.rmSync(d, { recursive: true, force: true })
   }
 });
+
+test('hide whitespace drops in-place reindent moves', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'index-ws-'));
+  try {
+    const g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' });
+    const fill = (tag) => Array.from({ length: 30 }, (_, i) => `const ${tag}${i} = makeSomethingUnique(${i});`).join('\n') + '\n';
+    const body = [
+      '  const total = items.reduce((a, b) => a + b.price, 0);',
+      '  applyDiscountToEveryItem(items, total);',
+      '  const tax = calculateTaxForRegion(total);',
+      '  logger.info("computed total", total, tax);',
+    ];
+    const moveBody = [
+      'const checkoutSummary = buildCheckoutSummary(order);',
+      'renderCheckoutSummaryToTheScreen(checkoutSummary);',
+      'trackCheckoutSummaryViewedEvent(checkoutSummary);',
+      'persistCheckoutSummaryForLater(checkoutSummary);',
+    ];
+    const text = (...parts) => parts.flat().join('\n') + '\n';
+    g('init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(d, 'a.js'), text(body, fill('a')));
+    fs.writeFileSync(path.join(d, 'b.js'), text(moveBody, fill('b')));
+    g('add', '.');
+    g('commit', '-q', '-m', 'base');
+    fs.writeFileSync(path.join(d, 'a.js'), text('if (items.length) {', body.map((l) => '  ' + l), '}', fill('a')));
+    fs.writeFileSync(path.join(d, 'b.js'), text(fill('b'), moveBody.map((l) => '  ' + l)));
+    g('commit', '-q', '-am', 'reindent');
+    const payload = payloadOf(buildPage({ cwd: d, gitArgs: ['HEAD~1..HEAD'], title: 'T' }, readAssets()).html);
+    const moved = (marks) => marks.filter((m) => m.kind === 'moved');
+    const ia = payload.files.findIndex((f) => f.path === 'a.js');
+    const ib = payload.files.findIndex((f) => f.path === 'b.js');
+    assert.ok(moved(payload.files[ia].marks).length > 0);
+    assert.equal(moved(payload.whitespace[ia].marks).length, 0);
+    assert.ok(moved(payload.files[ib].marks).length > 0);
+    assert.ok(moved((payload.whitespace[ib] || payload.files[ib]).marks).length > 0);
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true });
+  }
+});

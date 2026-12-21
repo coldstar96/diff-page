@@ -12,4 +12,20 @@ function readMarks(cwd, gitArgs, normal, { copies = true } = {}) {
   return marks
 }
 
-module.exports = { readMarks }
+function whitespaceMarks(cwd, gitArgs, normalW, marks) {
+  const marksW = readMoved(cwd, ['-w', ...gitArgs])
+  const inserts = new Map(parse(normalW).map(f => [key(f), new Set(f.blocks.flatMap(b => b.lines).filter(l => l.type === 'insert').map(l => l.newNumber))]))
+  for (const [k, runs] of Object.entries(marks)) {
+    const kept = runs.filter(r => {
+      if (r.kind !== 'copied') return false
+      const set = inserts.get(k)
+      if (!set) return false
+      for (let n = r.start; n <= r.end; n++) if (!set.has(n)) return false
+      return true
+    })
+    if (kept.length) (marksW[k] ||= []).push(...kept)
+  }
+  return marksW
+}
+
+module.exports = { readMarks, whitespaceMarks }

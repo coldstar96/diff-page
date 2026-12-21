@@ -2,7 +2,7 @@ const { readDiffs } = require('./git-diff')
 const { readCommits, readCommitPatches } = require('./commits')
 const { addLinks } = require('./links')
 const { buildPayload } = require('./payload')
-const { readMarks } = require('./marks')
+const { readMarks, whitespaceMarks } = require('./marks')
 const { renderPage } = require('./render')
 const { untrackedPatches } = require('./untracked')
 
@@ -30,6 +30,7 @@ function buildPage(opts, assets) {
     const { warnings: w, ...diffs } = readDiffs(cwd, o.gitArgs, caps)
     warnings.push(...w)
     const marks = readMarks(cwd, o.gitArgs, diffs.normal)
+    const marksW = diffs.normalW === undefined ? marks : whitespaceMarks(cwd, o.gitArgs, diffs.normalW, marks)
     if (o.untracked) {
       const { text, omitted } = untrackedPatches(cwd)
       diffs.normal += text
@@ -53,7 +54,7 @@ function buildPage(opts, assets) {
         }
       }
     }
-    payload = { ...buildPayload({ ...diffs, ...common, title, marks }), ...rc, commits }
+    payload = { ...buildPayload({ ...diffs, ...common, title, marks, marksW }), ...rc, commits }
   }
   if (o.uncommitted !== undefined) payload.uncommitted = o.uncommitted
   const html = renderPage({ ...payload, summary: o.summary, diffStyle: o.diffStyle }, assets, { csp: o.csp })
