@@ -114,3 +114,37 @@ test('NUL characters from UTF-16 files are stripped and the file still expands',
   assert.equal(f.expandable, true)
   assert.ok(f.lines.some(l => l.includes('changed 20')))
 })
+
+const commitAll = (dir, msg) => {
+  execFileSync('git', ['-C', dir, 'add', '-A'])
+  execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', msg])
+}
+const indent = s => '    ' + s
+
+test('whitespace variants keep only files that change under -w', () => {
+  const dir = repo({
+    before: { 'ws.js': 'a\nb\nc\n', 'mix.txt': lines(60), 'plain.txt': 'x\ny\n' },
+    after: { 'ws.js': '  a\n  b\n  c\n', 'mix.txt': lines(60, { 10: indent('line 10'), 30: 'changed 30' }), 'plain.txt': 'x\nz\n' },
+  })
+  commitAll(dir, 'change')
+  const p = build(dir, ['HEAD~1', 'HEAD'])
+  const idx = name => p.files.findIndex(f => f.path === name)
+  assert.equal(p.files[idx('mix.txt')].meta.addedLines, 2)
+  assert.equal(p.whitespace[idx('ws.js')], null)
+  assert.equal(p.whitespace[idx('mix.txt')].meta.addedLines, 1)
+  assert.equal(p.whitespace[idx('mix.txt')].expandable, true)
+  assert.equal(idx('plain.txt') in p.whitespace, false)
+})
+
+test('a reindent-only commit makes every file null', () => {
+  const dir = repo({ before: { 'ws.js': 'a\nb\n' }, after: { 'ws.js': '  a\n  b\n' } })
+  commitAll(dir, 'reindent')
+  assert.deepEqual(build(dir, ['HEAD~1', 'HEAD']).whitespace, { 0: null })
+})
+
+test('no whitespace-only changes leaves whitespace empty', () => {
+  const dir = repo({ before: { 'a.txt': 'a\n' }, after: { 'a.txt': 'b\n' } })
+  const d = readDiffs(dir, [])
+  assert.deepEqual([d.normalW, d.fullW], [undefined, undefined])
+  assert.deepEqual(build(dir).whitespace, {})
+})

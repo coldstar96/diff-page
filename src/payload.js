@@ -51,12 +51,24 @@ function buildFile(file, fullFile, collapse, collapseTests, maxChars) {
   return out
 }
 
-function buildPayload({ normal, full, title, style, collapse = [], collapseTests = false, maxChars = 1_000_000 }) {
-  normal = normal.replaceAll('\0', '')
-  full = full.replaceAll('\0', '')
+function buildAll(normal, full, opts) {
   const fullByKey = new Map(parse(full).map(f => [key(f), f]))
-  const files = parse(normal).map(f => buildFile(f, fullByKey.get(key(f)), collapse, collapseTests, maxChars))
-  return { title, style, files }
+  return parse(normal).map(f => ({ key: key(f), file: buildFile(f, fullByKey.get(key(f)), ...opts) }))
+}
+
+function buildPayload({ normal, full, normalW, fullW, title, style, collapse = [], collapseTests = false, maxChars = 1_000_000 }) {
+  const strip = s => s === undefined ? s : s.replaceAll('\0', '')
+  const opts = [collapse, collapseTests, maxChars]
+  const files = buildAll(strip(normal), strip(full), opts)
+  const whitespace = {}
+  if (normalW !== undefined) {
+    const byKey = new Map(buildAll(strip(normalW), strip(fullW), opts).map(f => [f.key, f.file]))
+    files.forEach((f, i) => {
+      const w = byKey.get(f.key) || null
+      if (!w || JSON.stringify(w) !== JSON.stringify(f.file)) whitespace[i] = w
+    })
+  }
+  return { title, style, files: files.map(f => f.file), whitespace }
 }
 
 module.exports = { buildPayload }

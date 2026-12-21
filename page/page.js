@@ -4,6 +4,7 @@
   const STEP = 20
   const state = files.map(f => ({ ranges: f.ranges, collapsed: f.collapsed, viewed: false, drawn: null }))
   let mode = payload.style
+  let hideWs = false
   const roots = []
 
   function el(tag, attrs, ...kids) {
@@ -17,6 +18,8 @@
   }
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
   const counts = (a, d, extra = '') => el('span', { class: 'dp-counts' }, el('span', { class: 'dp-add', text: `+${a}` }), ' ', el('span', { class: 'dp-del', text: `\u2212${d}` }), extra)
+  const fileAt = i => hideWs && i in payload.whitespace ? payload.whitespace[i] : files[i]
+  const visible = () => files.map((_, i) => [fileAt(i), i]).filter(([f]) => f)
   const sum = list => list.reduce((t, f) => [t[0] + f.meta.addedLines, t[1] + f.meta.deletedLines], [0, 0])
 
   function buildCommits() {
@@ -40,11 +43,12 @@
     return box
   }
 
-  function buildTotals() {
-    const groups = [['code', files.filter(f => !f.test)], ['tests', files.filter(f => f.test)], ['total', files]]
-    const box = el('div', { id: 'totals' })
+  function buildTotals(box = el('div', { id: 'totals' })) {
+    const all = visible()
+    const groups = [['code', all.filter(([f]) => !f.test)], ['tests', all.filter(([f]) => f.test)], ['total', all]]
+    box.replaceChildren()
     for (const [name, list] of groups) {
-      const [a, d] = sum(list)
+      const [a, d] = sum(list.map(([f]) => f))
       const g = el('div', { 'data-group': name })
       g.append(el('strong', { text: name[0].toUpperCase() + name.slice(1) }), ' ', counts(a, d, ` \u00b7 ${plural(list.length, 'file')}`))
       box.append(g)
@@ -52,15 +56,14 @@
     return box
   }
 
-  function buildList() {
-    if (payload.summary === 'hidden') return null
-    const box = el('details', { id: 'files' }, el('summary', { text: `Files changed (${files.length})` }))
-    if (payload.summary === 'open') box.open = true
+  function buildList(box = el('details', { id: 'files' })) {
+    const all = visible()
+    box.replaceChildren(el('summary', { text: `Files changed (${all.length})` }))
     for (const [name, isTest] of [['Code', false], ['Tests', true]]) {
       const ul = el('ul')
-      files.forEach((f, i) => {
+      for (const [f, i] of all) {
         if (f.test === isTest) ul.append(el('li', {}, el('a', { href: '#dp-file-' + i, 'data-index': i, text: f.path }), ' ', counts(f.meta.addedLines, f.meta.deletedLines)))
-      })
+      }
       if (ul.children.length) box.append(el('h3', { text: name }), ul)
     }
     return box
@@ -79,7 +82,8 @@
   }
 
   function drawFile(i) {
-    const f = files[i], s = state[i], root = roots[i]
+    const f = fileAt(i), s = state[i], root = roots[i]
+    if (!f) return
     const active = document.activeElement
     const sel = root.contains(active) ? focusSelector(active) : null
     const { gap, side } = sel ? active.dataset : {}
@@ -106,7 +110,7 @@
   }
 
   function decorate(i) {
-    const f = files[i], s = state[i], root = roots[i]
+    const f = fileAt(i), s = state[i], root = roots[i]
     const header = root.querySelector('.d2h-file-header')
     const toggle = el('button', { type: 'button', class: 'dp-toggle', 'aria-label': 'Show or hide ' + f.path, title: 'Show or hide ' + f.path })
     header.prepend(toggle)
@@ -126,7 +130,7 @@
   }
 
   function addGaps(i) {
-    const f = files[i], s = state[i], root = roots[i]
+    const f = fileAt(i), s = state[i], root = roots[i]
     if (s.collapsed) return
     const n = s.ranges.length
     const sides = [...root.querySelectorAll(mode === 'split' ? '.d2h-file-side-diff' : '.d2h-file-diff')]
@@ -146,7 +150,7 @@
 
   function applyGap(i, index, action) {
     const s = state[i]
-    s.ranges = DiffRanges.expand({ ...files[i], ranges: s.ranges }, index, action, STEP)
+    s.ranges = DiffRanges.expand({ ...fileAt(i), ranges: s.ranges }, index, action, STEP)
     drawFile(i)
   }
 
@@ -159,7 +163,7 @@
 
   function anchor(run) {
     const barBottom = document.getElementById('top').getBoundingClientRect().bottom
-    const top = roots.find(r => r.getBoundingClientRect().bottom > barBottom)
+    const top = roots.find((r, i) => fileAt(i) && r.getBoundingClientRect().bottom > barBottom)
     const before = top && top.getBoundingClientRect().top
     run()
     if (top) window.scrollBy(0, top.getBoundingClientRect().top - before)
@@ -171,13 +175,36 @@
     anchor(() => files.forEach((_, i) => drawFile(i)))
   }
 
+  function setHideWs(on) {
+    hideWs = on
+    anchor(() => {
+      for (const i of Object.keys(payload.whitespace).map(Number)) {
+        const f = fileAt(i)
+        roots[i].hidden = !f
+        if (!f) continue
+        state[i].ranges = f.ranges
+        drawFile(i)
+      }
+      buildTotals(document.getElementById('totals'))
+      const list = document.getElementById('files')
+      if (list) buildList(list)
+    })
+  }
+
   function build() {
     const app = document.getElementById('app')
     const modes = el('div', { id: 'mode', role: 'group', 'aria-label': 'Diff view' })
     for (const [m, text] of [['unified', 'Unified'], ['split', 'Split']]) {
       modes.append(el('button', { type: 'button', 'data-mode': m, 'aria-pressed': String(m === mode), text }))
     }
-    const bar = el('header', { id: 'top' }, el('h1', { text: payload.title }), modes)
+    const controls = el('div', { id: 'controls' })
+    if (Object.keys(payload.whitespace).length) {
+      const box = el('input', { type: 'checkbox', id: 'hide-ws' })
+      box.addEventListener('change', () => setHideWs(box.checked))
+      controls.append(el('label', {}, box, ' Hide whitespace'))
+    }
+    controls.append(modes)
+    const bar = el('header', { id: 'top' }, el('h1', { text: payload.title }), controls)
     app.append(bar)
     const setTop = () => document.documentElement.style.setProperty('--dp-top', bar.offsetHeight + 'px')
     setTop()
@@ -186,7 +213,9 @@
       app.append(el('p', { id: 'empty', text: 'No changes' }))
       return
     }
-    for (const part of [buildCommits(), buildTotals(), buildList()]) if (part) app.append(part)
+    const box = payload.summary === 'hidden' ? null : buildList()
+    if (box && payload.summary === 'open') box.open = true
+    for (const part of [buildCommits(), buildTotals(), box]) if (part) app.append(part)
     const main = el('main', { id: 'diffs' })
     files.forEach((f, i) => {
       const root = el('section', { class: 'dp-file', id: 'dp-file-' + i, 'data-index': i, 'data-path': f.path }, el('div', { class: 'dp-diff' }))

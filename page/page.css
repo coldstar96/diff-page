@@ -29,6 +29,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
 
 #top { position: sticky; top: 0; z-index: 5; background: var(--dp-bg); padding: 8px 0; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 0; }
 h1 { margin: 0; font-size: 20px; min-width: 0; overflow-wrap: anywhere; }
+#controls { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+#controls label { white-space: nowrap; }
 #mode { display: inline-flex; border: 1px solid var(--dp-line); border-radius: 6px; overflow: hidden; }
 #mode button { border: 0; background: var(--dp-panel); padding: 4px 14px; }
 #mode button + button { border-left: 1px solid var(--dp-line); }

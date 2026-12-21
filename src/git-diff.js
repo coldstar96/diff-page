@@ -6,8 +6,12 @@ function readDiffs(cwd, gitArgs) {
     '--src-prefix=a/', '--dst-prefix=b/', ...args,
   ], { maxBuffer: 1 << 30, encoding: 'utf8' })
   const sep = gitArgs.indexOf('--')
-  const fullArgs = sep < 0 ? [...gitArgs, '-U1000000'] : [...gitArgs.slice(0, sep), '-U1000000', ...gitArgs.slice(sep)]
-  return { normal: run(gitArgs), full: run(fullArgs) }
+  const withFlags = (...flags) => sep < 0 ? [...gitArgs, ...flags] : [...gitArgs.slice(0, sep), ...flags, ...gitArgs.slice(sep)]
+  const normal = run(gitArgs)
+  const normalW = run(withFlags('-w'))
+  const full = run(withFlags('-U1000000'))
+  if (normalW === normal) return { normal, full }
+  return { normal, full, normalW, fullW: run(withFlags('-w', '-U1000000')) }
 }
 
 module.exports = { readDiffs }
