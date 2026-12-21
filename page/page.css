@@ -41,6 +41,8 @@ h1 { margin: 0; font-size: 20px; min-width: 0; overflow-wrap: anywhere; }
 details.dp-commit { padding-left: 0; }
 details.dp-commit > summary { font-weight: 400; padding-left: 16px; }
 .dp-sha { color: var(--dp-dim); }
+a.dp-sha { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+.dp-pr { font-weight: 600; }
 .dp-msg { margin: 4px 0 8px 16px; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--dp-dim); }
 .dp-uncommitted { padding: 3px 0 3px 16px; color: var(--dp-dim); font-style: italic; }
 

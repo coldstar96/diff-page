@@ -34,10 +34,10 @@ function readCommits(cwd, gitArgs) {
       range = ['HEAD', '^' + P[0]]
       single = true
     } else return NONE
-    const out = git(cwd, ['-c', 'log.showSignature=false', 'log', '--reverse', '-z', '--no-color', '--format=%h%x1f%s%x1f%b', ...range, '--'])
+    const out = git(cwd, ['-c', 'log.showSignature=false', 'log', '--reverse', '-z', '--no-color', '--format=%h%x1f%H%x1f%s%x1f%b', ...range, '--'])
     const commits = out.split('\0').filter(Boolean).map((rec) => {
-      const [sha, subject, body] = rec.replace(/^\n/, '').split('\x1f')
-      return { sha, subject, body: body.trim() }
+      const [sha, oid, subject, body] = rec.replace(/^\n/, '').split('\x1f')
+      return { sha, oid, subject, body: body.trim() }
     })
     const cached = revArgs.includes('--cached') || revArgs.includes('--staged')
     return { commits, uncommitted: single && commits.length > 0 && dirty(cwd, cached) }

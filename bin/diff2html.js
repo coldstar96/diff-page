@@ -6,6 +6,7 @@ const os = require('node:os')
 const path = require('node:path')
 const { readDiffs } = require('../src/git-diff')
 const { readCommits } = require('../src/commits')
+const { addLinks } = require('../src/links')
 const { buildPayload } = require('../src/payload')
 const { renderPage } = require('../src/render')
 
@@ -108,7 +109,8 @@ function main() {
   try {
     if (v.input === 'command') {
       const args = gitArgs.length ? gitArgs : ['-M', '-C', 'HEAD']
-      payload = { ...buildPayload({ ...readDiffs(cwd, args), ...common }), ...readCommits(cwd, args) }
+      const rc = readCommits(cwd, args)
+      payload = { ...buildPayload({ ...readDiffs(cwd, args), ...common }), ...rc, commits: addLinks(cwd, rc.commits) }
     } else {
       const normal = v.input === 'stdin' ? fs.readFileSync(0, 'utf8') : fs.readFileSync(gitArgs[0] || fail('-i file needs a patch file argument'), 'utf8')
       payload = { ...buildPayload({ normal, full: '', ...common }), commits: [], uncommitted: false }

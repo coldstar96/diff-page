@@ -232,6 +232,42 @@ test('commit messages', async () => {
   await none.close()
 })
 
+test('PR links in the commit list', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'page-pr-'))
+  try {
+    const repo = path.join(root, 'repo')
+    const bin = path.join(root, 'bin')
+    fs.mkdirSync(repo)
+    fs.mkdirSync(bin)
+    fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    const g = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a])
+    g('init', '-q', '-b', 'main')
+    g('remote', 'add', 'origin', 'https://github.com/o/r.git')
+    fs.writeFileSync(path.join(repo, 'f.txt'), 'a\n')
+    g('add', '.')
+    g('commit', '-q', '-m', 'base')
+    fs.writeFileSync(path.join(repo, 'f.txt'), 'b\n')
+    g('commit', '-q', '-am', 'feat: x (#12)\n\nbody text')
+    const file = path.join(root, 'out.html')
+    const r = spawnSync('node', [BIN, '-C', repo, '-F', file, '--', 'HEAD~1..HEAD'], { encoding: 'utf8', env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH } })
+    assert.equal(r.status, 0, r.stderr)
+    const p = await open(file)
+    const a = p.locator('#commits a.dp-pr')
+    assert.equal(await a.textContent(), '#12')
+    assert.equal(await a.getAttribute('href'), 'https://github.com/o/r/pull/12')
+    assert.equal(await a.getAttribute('target'), '_blank')
+    assert.deepEqual(await texts(p, '#commits .dp-subject'), ['feat: x (#12)'])
+    const det = p.locator('#commits details.dp-commit')
+    assert.equal(await det.evaluate(d => d.open), true)
+    await det.evaluate(d => { d.open = false })
+    await a.click()
+    assert.equal(await det.evaluate(d => d.open), false)
+    await p.close()
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test('old calls still work', async () => {
   const f = path.join(out, 'old.html')
   let r = cli(['-s', 'side', '--su', 'open', '-t', 'My <T>', '-F', f, '--', 'HEAD~1'])

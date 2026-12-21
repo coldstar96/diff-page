@@ -25,7 +25,9 @@
     const box = el('details', { id: 'commits' }, el('summary', { text: plural(commits.length, 'commit') }))
     if (commits.length <= 10) box.open = true
     for (const c of commits) {
-      const head = [el('code', { class: 'dp-sha', text: c.sha }), ' ', el('span', { class: 'dp-subject', text: c.subject })]
+      const sha = c.url ? el('a', { class: 'dp-sha', href: c.url, target: '_blank', rel: 'noopener', text: c.sha }) : el('code', { class: 'dp-sha', text: c.sha })
+      const head = [sha, ' ', el('span', { class: 'dp-subject', text: c.subject })]
+      if (c.pr && c.pr.url.startsWith('https://')) head.push(' ', el('a', { class: 'dp-pr', href: c.pr.url, title: c.pr.title || '', target: '_blank', rel: 'noopener', text: '#' + c.pr.number }))
       if (!c.body) {
         box.append(el('div', { class: 'dp-commit' }, ...head))
         continue
