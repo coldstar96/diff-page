@@ -1,0 +1,11 @@
+#!/bin/sh
+# Mirrors every diff-page master commit into maestro's vendor/diff-page; never blocks the commit.
+[ "$(git symbolic-ref --short -q HEAD)" = master ] || exit 0
+SCRIPT=/Users/c/dev/maestro/scripts/sync-diff-page.mjs
+[ -f "$SCRIPT" ] || exit 0
+NODE=$(zsh -lc 'command -v node' 2>/dev/null)
+[ -n "$NODE" ] || exit 0
+SHA=$(git rev-parse HEAD)
+env -u GIT_INDEX_FILE -u GIT_DIR -u GIT_WORK_TREE -u GIT_PREFIX \
+  nohup "$NODE" "$SCRIPT" "$SHA" --diff-page "$(git rev-parse --show-toplevel)" >/dev/null 2>&1 &
+exit 0
