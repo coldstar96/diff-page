@@ -5,6 +5,18 @@ code/test line counts on top, collapsible files (tests start collapsed), GitHub-
 expansion, moved/copied code marked with arrows, and a Unified/Split switch inside the page. The
 page makes no network requests.
 
+![Split view of a diff: commit list, code and test totals, file list, a moved block with a purple arrow and a copied block marked in teal](docs/split-light.png)
+
+## What it looks like
+
+The top image is Split view in light mode: commit list, code/tests line totals, file list, collapsed
+test files, context-expansion buttons, and moved code (purple arrow) and copied code (teal marker).
+The image below is Unified view in dark mode (it follows the system) after clicking one commit to
+see only its diff (the "All changes" bar), with the move arrow in the left margin and syntax
+highlighting.
+
+![Unified dark view of a single commit, with a purple arrow in the left margin showing moved code](docs/unified-dark.png)
+
 ## Install
 
 ```
