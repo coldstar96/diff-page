@@ -5,6 +5,7 @@
   const views = new Map()
   let mode = payload.style
   let hideWs = false
+  let showMoves = true
 
   function makeView(key, files, whitespace) {
     const v = { key, files, whitespace, state: files.map(f => ({ ranges: f.ranges, collapsed: f.collapsed, viewed: false, drawn: null })), roots: [], el: null }
@@ -61,6 +62,13 @@
       g.append(el('strong', { text: name[0].toUpperCase() + name.slice(1) }), ' ', counts(a, d, ` \u00b7 ${plural(list.length, 'file')}`))
       box.append(g)
     }
+    const total = { moved: 0, copied: 0 }
+    for (const [f] of all) for (const r of f.marks) if (r.side === 'new') total[r.kind] += r.end - r.start + 1
+    if (total.moved || total.copied) {
+      const line = el('div', { id: 'dp-marks', text: `Moved ${plural(total.moved, 'line')} \u00b7 Copied ${plural(total.copied, 'line')}` })
+      line.hidden = !showMoves
+      box.append(line)
+    }
     return box
   }
 
@@ -79,7 +87,7 @@
 
   function needsDraw(i) {
     const s = current.state[i]
-    return !s.drawn || s.drawn.mode !== mode || (!s.collapsed && !s.drawn.full)
+    return !s.drawn || s.drawn.mode !== mode || s.drawn.moves !== showMoves || (!s.collapsed && !s.drawn.full)
   }
 
   function focusSelector(node) {
@@ -102,7 +110,7 @@
       drawFileList: false, fileListToggle: false, fileContentToggle: false,
       colorScheme: 'auto', diffStyle: payload.diffStyle,
     }).draw()
-    s.drawn = { mode, full: !s.collapsed }
+    s.drawn = { mode, full: !s.collapsed, moves: showMoves }
     decorate(i)
     if (sel) {
       const next = root.querySelector(sel) || (gap && root.querySelector(`button[data-gap="${gap}"][data-side="${side}"]`)) || root.querySelector('.dp-toggle')
@@ -129,6 +137,252 @@
     header.insertBefore(counts(f.meta.addedLines, f.meta.deletedLines), label)
     syncToggle(i)
     addGaps(i)
+    markMoves(i)
+  }
+
+  const SVG = 'http://www.w3.org/2000/svg'
+  const LANES = 4
+  const pairCache = new WeakMap()
+  const owners = new Map()
+  const redraw = new Map()
+  let queued = false
+
+  const watcher = new ResizeObserver(entries => {
+    for (const e of entries) {
+      const o = owners.get(e.target), r = e.target.getBoundingClientRect()
+      if (o && !o.v.state[o.i].collapsed && o.v.state[o.i].size !== r.width + 'x' + r.height) redraw.set(e.target, o)
+    }
+    if (!redraw.size || queued) return
+    queued = true
+    requestAnimationFrame(() => {
+      queued = false
+      const todo = [...redraw.values()]
+      redraw.clear()
+      todo.forEach(o => layoutArrows(o.v, o.i))
+    })
+  })
+
+  function pairsOf(f) {
+    if (pairCache.has(f)) return pairCache.get(f)
+    const seen = new Set(), out = []
+    for (const r of f.marks) {
+      if (!r.other) continue
+      const len = r.end - r.start + 1
+      const name = r.kind === 'moved' && r.side === 'new' ? 'oldName' : 'newName'
+      if (r.other.path !== f.meta[name]) continue
+      const mine = { side: r.side, start: r.start }
+      const theirs = { side: r.kind === 'moved' ? (r.side === 'new' ? 'old' : 'new') : 'new', start: r.other.line }
+      const [from, to] = r.kind === 'moved' ? (r.side === 'old' ? [mine, theirs] : [theirs, mine]) : [theirs, mine]
+      const key = [r.kind, from.side, from.start, to.start, len].join()
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push({ kind: r.kind, from, to, len })
+    }
+    pairCache.set(f, out)
+    return out
+  }
+
+  function scanRows(i) {
+    const split = mode === 'split'
+    const scopes = [...current.roots[i].querySelectorAll(split ? '.d2h-file-side-diff' : '.d2h-file-diff')]
+    const tables = scopes.map(scope => [...scope.querySelectorAll('tr')])
+    const rows = { old: new Map(), new: new Map() }
+    tables.forEach((trs, t) => trs.forEach((tr, idx) => {
+      if (tr.querySelector('td.d2h-info')) return
+      const cell = tr.querySelector('td.d2h-code-linenumber, td.d2h-code-side-linenumber')
+      if (!cell) return
+      if (split) {
+        const n = parseInt(cell.textContent, 10)
+        if (n) rows[t ? 'new' : 'old'].set(n, { tr, idx })
+        return
+      }
+      for (const [side, sel] of [['old', '.line-num1'], ['new', '.line-num2']]) {
+        const n = parseInt((cell.querySelector(sel) || {}).textContent, 10)
+        if (n) rows[side].set(n, { tr, idx })
+      }
+    }))
+    return { rows, tables, scopes }
+  }
+
+  function targetOf(f, r) {
+    const o = r.other
+    if (!o) return null
+    const copy = r.kind === 'copied'
+    const name = copy || r.side === 'old' ? 'newName' : 'oldName'
+    const k = current.files.findIndex((_, k) => fileAt(k) && fileAt(k).meta[name] === o.path)
+    return k < 0 ? null : { k, side: copy || r.side === 'old' ? 'new' : 'old' }
+  }
+
+  function chip(kind, text, target, line, count) {
+    if (!target) return el('span', { class: `dp-chip dp-chip-${kind}`, text })
+    return el('button', { type: 'button', class: `dp-chip dp-chip-${kind}`, 'data-target': target.k, 'data-side': target.side, 'data-line': line, 'data-count': count, text })
+  }
+
+  function runChip(f, r) {
+    const o = r.other
+    const len = r.end - r.start + 1
+    if (!o) return chip(r.kind, 'Moved', null)
+    const out = r.kind === 'moved' && r.side === 'old'
+    return chip(r.kind, `${out ? '\u2192' : '\u2190 from'} ${o.path} line ${o.line}`, targetOf(f, r), o.line, len)
+  }
+
+  function markMoves(i) {
+    const f = fileAt(i), s = current.state[i], root = current.roots[i]
+    if (s.wrap) watcher.unobserve(s.wrap)
+    s.arrows = []
+    s.rows = null
+    s.wrap = null
+    root.classList.remove('dp-has-arrows')
+    if (!showMoves || s.collapsed) return
+    const sources = []
+    for (const [g, k] of visible()) for (const r of g.marks) if (r.kind === 'copied' && r.other && r.other.path === f.meta.newName) sources.push({ g, k, r })
+    if (!f.marks.length && !sources.length) return
+    const split = mode === 'split'
+    const { rows, tables, scopes } = scanRows(i)
+    const rowsFor = (side, start, len) => {
+      const out = []
+      for (let n = 0; n < len; n++) if (rows[side].has(start + n)) out.push(rows[side].get(start + n))
+      return out
+    }
+    const trsOf = (list, col) => list.map(x => tables[split ? col : 0][x.idx])
+    s.rows = rows
+    s.scopes = scopes
+    for (const r of f.marks) for (const x of rowsFor(r.side, r.start, r.end - r.start + 1)) x.tr.classList.add('dp-' + r.kind)
+    for (const { r } of sources) for (const x of rowsFor('new', r.other.line, r.end - r.start + 1)) {
+      x.tr.classList.add('dp-copysrc')
+      if (split) tables[0][x.idx].classList.add('dp-copysrc', 'dp-peer')
+    }
+
+    let cands = []
+    for (const p of pairsOf(f)) {
+      const a = rowsFor(p.from.side, p.from.start, p.len), b = rowsFor(p.to.side, p.to.start, p.len)
+      if (!a.length || !b.length) continue
+      cands.push({ kind: p.kind, p, from: trsOf(a, 0), to: trsOf(b, 1), lo: Math.min(a[0].idx, b[0].idx), hi: Math.max(a[a.length - 1].idx, b[b.length - 1].idx) })
+    }
+    if (!split) {
+      const lanes = Array.from({ length: LANES }, () => [])
+      cands = cands.sort((x, y) => x.hi - x.lo - (y.hi - y.lo)).filter(c => {
+        const lane = lanes.findIndex(used => used.every(u => u.hi < c.lo || u.lo > c.hi))
+        if (lane < 0) return false
+        lanes[lane].push(c)
+        c.lane = lane
+        return true
+      })
+    }
+    const covered = new Set()
+    for (const c of cands) for (const e of [c.p.from, c.p.to]) for (let n = 0; n < c.p.len; n++) covered.add(e.side + (e.start + n))
+    s.arrows = cands
+
+    const put = (list, node) => list.length && list[0].tr.querySelector('.d2h-code-line, .d2h-code-side-line').prepend(node)
+    for (const r of f.marks) {
+      const len = r.end - r.start + 1
+      let hit = false
+      for (let n = 0; n < len; n++) if (covered.has(r.side + (r.start + n))) hit = true
+      if (!hit) put(rowsFor(r.side, r.start, len), runChip(f, r))
+    }
+    for (const { g, k, r } of sources) {
+      const len = r.end - r.start + 1
+      let hit = false
+      for (let n = 0; n < len; n++) if (covered.has('new' + (r.other.line + n))) hit = true
+      if (!hit) put(rowsFor('new', r.other.line, len), chip('copied', `\u2192 ${g.meta.newName} line ${r.start}`, { k, side: 'new' }, r.start, len))
+    }
+    root.classList.toggle('dp-has-arrows', cands.length > 0)
+    if (!cands.length) return
+    s.wrap = root.querySelector('.d2h-file-wrapper')
+    owners.set(s.wrap, { v: current, i })
+    watcher.observe(s.wrap)
+    layoutArrows(current, i)
+  }
+
+  function layoutArrows(v, i) {
+    const s = v.state[i]
+    const wrap = s.wrap
+    if (!wrap || !s.arrows.length) return
+    const wr = wrap.getBoundingClientRect()
+    if (!wr.width) return
+    const ox = wr.left + wrap.clientLeft, oy = wr.top + wrap.clientTop
+    const split = mode === 'split'
+    const edges = s.scopes.map(e => e.getBoundingClientRect())
+    const span = trs => [trs[0].getBoundingClientRect().top - oy + 1, trs[trs.length - 1].getBoundingClientRect().bottom - oy - 1]
+    const geo = s.arrows.map(c => ({ c, a: span(c.from), b: span(c.to) }))
+    s.size = wr.width + 'x' + wr.height
+
+    const svg = document.createElementNS(SVG, 'svg')
+    svg.setAttribute('class', 'dp-arrows')
+    svg.setAttribute('aria-hidden', 'true')
+    const add = (cls, d) => {
+      const p = document.createElementNS(SVG, 'path')
+      p.setAttribute('class', cls)
+      p.setAttribute('d', d)
+      svg.append(p)
+    }
+    for (const { c, a, b } of geo) {
+      const k = c.kind
+      const y1 = (a[0] + a[1]) / 2, y2 = (b[0] + b[1]) / 2
+      let x1, x2, curve, bracketA, bracketB
+      if (split) {
+        const left = edges[0].right - ox, right = edges[1].left - ox
+        x1 = left + 3
+        x2 = right - 3
+        curve = `M${x1},${y1} C${x2 - 6},${y1} ${x1 + 6},${y2} ${x2},${y2}`
+        bracketA = `M${left - 2},${a[0]} L${left + 3},${a[0]} L${left + 3},${a[1]} L${left - 2},${a[1]}`
+        bracketB = `M${right + 2},${b[0]} L${right - 3},${b[0]} L${right - 3},${b[1]} L${right + 2},${b[1]}`
+      } else {
+        const x0 = edges[0].left - ox
+        x1 = x2 = x0 - 6
+        const peak = x0 - 26 - 12 * c.lane
+        const ctrl = x1 - (x1 - peak) * 4 / 3
+        curve = `M${x1},${y1} C${ctrl},${y1} ${ctrl},${y2} ${x2},${y2}`
+        bracketA = `M${x0 - 1},${a[0]} L${x0 - 5},${a[0]} L${x0 - 5},${a[1]} L${x0 - 1},${a[1]}`
+        bracketB = `M${x0 - 1},${b[0]} L${x0 - 5},${b[0]} L${x0 - 5},${b[1]} L${x0 - 1},${b[1]}`
+      }
+      add(`dp-arrow dp-arrow-${k}`, curve)
+      add(`dp-head dp-head-${k}`, `M${x2 - 8},${y2 - 4} L${x2},${y2} L${x2 - 8},${y2 + 4} Z`)
+      add(`dp-bracket dp-bracket-${k}`, bracketA)
+      add(`dp-bracket dp-bracket-${k}`, bracketB)
+    }
+    const old = wrap.querySelector('svg.dp-arrows')
+    if (old) old.remove()
+    wrap.append(svg)
+  }
+
+  function indexOfLine(f, side, line) {
+    let o = 1, n = 1
+    for (let i = 0; i < f.lines.length; i++) {
+      const c = f.lines[i][0]
+      if (side === 'old' ? c !== '+' && o === line : c !== '-' && n === line) return i
+      if (c !== '+') o++
+      if (c !== '-') n++
+    }
+    return -1
+  }
+
+  function reveal(k, side, line) {
+    const f = fileAt(k), s = current.state[k]
+    if (!f.expandable) return
+    const at = indexOfLine(f, side, line)
+    if (at < 0 || s.ranges.some(r => at >= r.start && at < r.end)) return
+    const g = DiffRanges.gaps({ ...f, ranges: s.ranges }, STEP).find(x => at >= x.start && at < x.end)
+    if (!g) return
+    s.ranges = DiffRanges.expand({ ...f, ranges: s.ranges }, g.index, 'all', STEP)
+    drawFile(k)
+  }
+
+  function jumpTo(k, side, line, count) {
+    setCollapsed(k, false)
+    reveal(k, side, line)
+    const rows = current.state[k].rows
+    const hit = []
+    for (let n = 0; n < count; n++) if (rows && rows[side].has(line + n)) hit.push(rows[side].get(line + n).tr)
+    if (!hit.length) {
+      current.roots[k].scrollIntoView()
+      return
+    }
+    const r = hit[0].getBoundingClientRect()
+    const top = document.getElementById('top').getBoundingClientRect().bottom + 36
+    window.scrollBy(0, r.top + r.height / 2 - (top + (window.innerHeight - top) / 2))
+    for (const tr of hit) tr.classList.add('dp-flash')
+    setTimeout(() => hit.forEach(tr => tr.classList.remove('dp-flash')), 1200)
   }
 
   function gapButton(g, action, side) {
@@ -183,6 +437,13 @@
     anchor(() => current.files.forEach((_, i) => drawFile(i)))
   }
 
+  function setShowMoves(on) {
+    showMoves = on
+    const line = document.getElementById('dp-marks')
+    if (line) line.hidden = !on
+    anchor(() => current.files.forEach((_, i) => drawFile(i)))
+  }
+
   function setHideWs(on) {
     hideWs = on
     anchor(() => {
@@ -231,6 +492,8 @@
     const list = next.el.querySelector('#files')
     if (list && prevList) list.open = prevList.open
     old.replaceWith(next.el)
+    const line = next.el.querySelector('#dp-marks')
+    if (line) line.hidden = !showMoves
     next.files.forEach((_, i) => {
       if (needsDraw(i)) drawFile(i)
     })
@@ -251,6 +514,13 @@
       modes.append(el('button', { type: 'button', 'data-mode': m, 'aria-pressed': String(m === mode), text }))
     }
     const controls = el('div', { id: 'controls' })
+    const hasMarks = fs => fs.some(f => f && f.marks.length)
+    if (hasMarks(payload.files.concat(Object.values(payload.whitespace), perCommit ? payload.commits.flatMap(c => c.files) : []))) {
+      const box = el('input', { type: 'checkbox', id: 'show-moves' })
+      box.checked = true
+      box.addEventListener('change', () => setShowMoves(box.checked))
+      controls.append(el('label', {}, box, ' Show moves'))
+    }
     if (Object.keys(payload.whitespace).length) {
       const box = el('input', { type: 'checkbox', id: 'hide-ws' })
       box.addEventListener('change', () => setHideWs(box.checked))
@@ -301,6 +571,8 @@
       if (!root) return
       const i = +root.dataset.index
       if (t.closest('.dp-toggle')) setCollapsed(i, !current.state[i].collapsed)
+      const mark = t.closest('button.dp-chip')
+      if (mark) jumpTo(+mark.dataset.target, mark.dataset.side, +mark.dataset.line, +mark.dataset.count)
       const gap = t.closest('button[data-gap]')
       if (gap) applyGap(i, +gap.dataset.gap, gap.dataset.action)
     })

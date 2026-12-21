@@ -91,6 +91,7 @@ test('totals split code and tests', async () => {
   assert.match(await t('code'), new RegExp(fmt(sum.code).replace(/[+·]/g, '\\$&')))
   assert.match(await t('tests'), new RegExp(fmt(sum.tests).replace(/[+·]/g, '\\$&')))
   assert.match(await t('total'), new RegExp(fmt(total).replace(/[+·]/g, '\\$&')))
+  assert.equal(await page.locator('#show-moves, svg.dp-arrows').count(), 0)
   assert.deepEqual(page.bad, [])
   await page.close()
 })
@@ -559,3 +560,169 @@ test('click a commit to view only its diff', async () => {
     fs.rmSync(d, { recursive: true, force: true })
   }
 })
+
+test('moved and copied code is drawn with arrows and chips', async () => {
+  const mcDir = fs.mkdtempSync(path.join(os.tmpdir(), 'page-mc-'))
+  try {
+    const g = (...a) => execFileSync('git', ['-C', mcDir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' })
+    const put = (f, s) => fs.writeFileSync(path.join(mcDir, f), s)
+    const fill = (tag, n) => Array.from({ length: n }, (_, i) => `const ${tag}${i} = makeSomethingUnique(${i});`).join('\n') + '\n'
+    const blk = tag => [
+      `export function ${tag}Handler(request, response) {`,
+      `  const ${tag}Body = parseIncomingPayload(request, "${tag}");`,
+      `  if (!${tag}Body) return response.status(400).end();`,
+      `  const ${tag}Result = processEverythingCarefully(${tag}Body);`,
+      `  response.json(${tag}Result);`,
+      '}',
+    ].join('\n') + '\n'
+    const fn = pad => [
+      'function computeTotal(items) {',
+      '  const total = items.reduce((a, b) => a + b.price, 0);',
+      '  if (total > 1000) {',
+      '    applyDiscountToEveryItem(items);',
+      '  }',
+      '  const tax = calculateTaxForRegion(total);',
+      '  logger.info("computed total", total, tax);',
+      '  return total + tax;',
+      '}',
+    ].map(l => pad + l).join('\n') + '\n'
+    const block = [
+      'export function loadSettings(path) {',
+      '  const raw = readFileSync(path, "utf8");',
+      '  const parsed = JSON.parse(raw);',
+      '  validateSettingsShape(parsed);',
+      '  return parsed;',
+      '}',
+    ].join('\n') + '\n'
+    g('init', '-q', '-b', 'main')
+    put('a.js', fill('a', 40) + fn('') + fill('x', 40))
+    put('b.js', fill('b', 60))
+    put('c.js', fill('c', 5) + block)
+    put('d.js', fill('d', 60))
+    put('e.js', fill('e', 20))
+    put('f.js', fill('f', 10) + blk('alpha') + fill('g', 10) + blk('beta') + fill('h', 10))
+    put('g.js', blk('gamma') + fill('k', 40))
+    g('add', '.')
+    g('commit', '-q', '-m', 'base')
+    put('e.js', fill('e', 20).replace(/$/gm, ' '))
+    put('a.js', fill('a', 40) + fill('x', 40))
+    put('b.js', fill('b', 60) + fn('    ') + 'const onlyPlain = 1;\n')
+    put('d.js', fill('d', 60) + block)
+    put('f.js', fill('f', 10) + fill('g', 10) + fill('h', 10) + blk('alpha') + blk('beta'))
+    put('g.js', blk('gamma') + fill('k', 40) + blk('gamma'))
+    g('commit', '-q', '-am', 'move and copy')
+    const gen2 = (name, extra = []) => {
+      const f = path.join(out, name + '.html')
+      const r = spawnSync('node', [BIN, '-C', mcDir, '-F', f, ...extra, '--', 'HEAD~1..HEAD'], { encoding: 'utf8' })
+      assert.equal(r.status, 0, r.stderr)
+      return f
+    }
+    const sel = '.dp-moved, .dp-copied, .dp-copysrc, svg.dp-arrows, .dp-chip, .dp-has-arrows'
+    for (const style of ['line', 'side']) {
+      const split = style === 'side'
+      const page = await open(gen2('mc-' + style, ['-s', style, '--collapse', 'a.js']))
+      const b = file(page, 'b.js'), d = file(page, 'd.js'), f = file(page, 'f.js'), gj = file(page, 'g.js'), a = file(page, 'a.js')
+
+      assert.equal(await b.locator('tr.dp-moved').count(), 9)
+      assert.equal(await a.locator('.dp-toggle').getAttribute('aria-expanded'), 'false')
+      await b.getByRole('button', { name: '\u2190 from a.js line 41' }).click()
+      assert.equal(await a.locator('.dp-toggle').getAttribute('aria-expanded'), 'true')
+      const flashed = a.locator('tr.dp-flash')
+      assert.equal(await flashed.count(), 9)
+      assert.match(await flashed.first().locator('td').first().innerText(), /\b41\b/)
+      const box = await flashed.first().boundingBox()
+      assert.ok(box.y >= 0 && box.y + box.height <= 900, JSON.stringify(box))
+      assert.deepEqual(await a.locator('.dp-chip').allTextContents(), ['\u2192 b.js line 61'])
+
+      assert.equal(await d.locator('tr.dp-copied').count(), 6)
+      assert.equal(await d.locator('tr.dp-moved').count(), 0)
+      assert.deepEqual(await d.locator('span.dp-chip').allTextContents(), ['\u2190 from c.js line 6'])
+      assert.equal(await d.locator('button.dp-chip').count(), 0)
+
+      assert.equal(await f.locator('path.dp-arrow-moved').count(), 2)
+      assert.equal(await f.locator('.dp-chip').count(), 0)
+      const rects = await f.locator('path.dp-arrow-moved').evaluateAll(ps => ps.map(p => { const r = p.getBoundingClientRect(); return [r.left, r.right] }))
+      if (split) {
+        assert.equal(await f.locator('.d2h-file-side-diff').nth(0).locator('tr.dp-moved').count(), 12)
+        assert.equal(await f.locator('.d2h-file-side-diff').nth(1).locator('tr.dp-moved').count(), 12)
+        const [l, r] = await f.locator('.d2h-file-side-diff').evaluateAll(es => es.map(e => e.getBoundingClientRect()))
+        for (const [x0, x1] of rects) assert.ok(x0 >= l.right - 12 && x1 <= r.left + 12, [x0, x1, l.right, r.left].join())
+        assert.ok(Math.abs(l.width - r.width) < 1)
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+      } else {
+        assert.equal(await f.locator('tr.dp-moved').count(), 24)
+        const left = await f.locator('.d2h-file-diff').evaluate(e => e.getBoundingClientRect().left)
+        assert.notEqual(rects[0][0], rects[1][0])
+        for (const [, x1] of rects) assert.ok(x1 <= left, [x1, left].join())
+      }
+
+      assert.equal(await gj.locator('path.dp-arrow-copied').count(), 0)
+      await gj.getByRole('button', { name: '\u2190 from g.js line 1' }).click()
+      assert.equal(await gj.locator('path.dp-arrow-copied').count(), 1)
+      assert.notEqual(await gj.locator('path.dp-arrow-copied').evaluate(p => getComputedStyle(p).strokeDasharray), 'none')
+      assert.equal(await gj.locator('tr.dp-copysrc:not(.dp-peer)').count(), 6)
+      assert.equal(await gj.locator('.dp-chip').count(), 0)
+
+      const shadow = await b.locator('tr.dp-moved > td').first().evaluate(e => getComputedStyle(e).boxShadow)
+      assert.equal(shadow, 'none')
+      const tint = await b.locator('tr.dp-moved > td').first().evaluate(e => getComputedStyle(e).backgroundColor)
+      const plain = await b.locator('tr:not(.dp-moved):not(.dp-copied) > td.d2h-ins').first().evaluate(e => getComputedStyle(e).backgroundColor)
+      assert.notEqual(tint, plain)
+      assert.equal(await page.locator('#dp-marks').innerText(), 'Moved 21 lines \u00b7 Copied 12 lines')
+
+      const before = [await page.locator('path.dp-arrow').count(), await page.locator('tr.dp-moved').count(), await page.locator('.dp-chip').count()]
+      await page.locator('#show-moves').uncheck()
+      assert.equal(await page.locator(sel).count(), 0)
+      assert.equal(await page.locator('#dp-marks').isHidden(), true)
+      await page.locator('#show-moves').check()
+      assert.deepEqual([await page.locator('path.dp-arrow').count(), await page.locator('tr.dp-moved').count(), await page.locator('.dp-chip').count()], before)
+
+      await page.locator('#hide-ws').check()
+      await page.locator('#hide-ws').uncheck()
+      assert.equal(await page.locator('path.dp-arrow').count(), before[0])
+      assert.deepEqual(page.bad, [])
+      await page.close()
+    }
+  } finally {
+    fs.rmSync(mcDir, { recursive: true, force: true })
+  }
+})
+
+test('commit views draw their own moved arrows', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'page-mv-'))
+  try {
+    const g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' })
+    const fill = (tag, n) => Array.from({ length: n }, (_, i) => `const ${tag}${i} = makeSomethingUnique(${i});`).join('\n') + '\n'
+    const blk = [
+      'export function loadSettings(path) {',
+      '  const raw = readFileSync(path, "utf8");',
+      '  const parsed = JSON.parse(raw);',
+      '  validateSettingsShape(parsed);',
+      '  return parsed;',
+      '}',
+    ].join('\n') + '\n'
+    g('init', '-q', '-b', 'main')
+    fs.writeFileSync(path.join(d, 'a.js'), blk + fill('a', 30) + fill('b', 30))
+    g('add', '.')
+    g('commit', '-q', '-m', 'base')
+    fs.writeFileSync(path.join(d, 'a.js'), fill('a', 30) + fill('b', 30) + blk)
+    g('commit', '-q', '-am', 'move block down')
+    fs.writeFileSync(path.join(d, 'z.txt'), 'new\n')
+    g('add', '.')
+    g('commit', '-q', '-m', 'add z')
+    const f = path.join(out, 'mv-views.html')
+    const r = spawnSync('node', [BIN, '-C', d, '-F', f, '--', 'HEAD~2..HEAD'], { encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+    const page = await open(f)
+    await page.locator('.dp-pick', { hasText: 'move block down' }).click()
+    assert.equal(await page.locator('path.dp-arrow-moved').count() > 0, true)
+    await page.locator('.dp-pick', { hasText: 'add z' }).click()
+    assert.equal(await page.locator('path.dp-arrow-moved').count(), 0)
+    await page.locator('#dp-all').click()
+    assert.equal(await page.locator('path.dp-arrow-moved').count() > 0, true)
+    assert.deepEqual(page.bad, [])
+    await page.close()
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true })
+  }
+});

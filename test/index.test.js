@@ -229,3 +229,22 @@ test('commits of a multi-commit range carry their own files', () => {
     fs.rmSync(d, { recursive: true, force: true })
   }
 })
+
+test('buildPage returns moved marks for a git range', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'index-mv-'))
+  try {
+    const g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' })
+    const fill = (tag) => Array.from({ length: 30 }, (_, i) => `const ${tag}${i} = makeSomethingUnique(${i});`).join('\n') + '\n'
+    const blk = 'function one() {\n  const a = compute(1);\n  const b = compute(2);\n  return a + b;\n}\n'
+    g('init', '-q', '-b', 'main')
+    fs.writeFileSync(path.join(d, 'a.js'), blk + fill('a'))
+    g('add', '.')
+    g('commit', '-q', '-m', 'base')
+    fs.writeFileSync(path.join(d, 'a.js'), fill('a') + blk)
+    g('commit', '-q', '-am', 'move')
+    const payload = payloadOf(buildPage({ cwd: d, gitArgs: ['HEAD~1..HEAD'], title: 'T' }, readAssets()).html)
+    assert.ok(payload.files[0].marks.some((m) => m.kind === 'moved'));
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true })
+  }
+});

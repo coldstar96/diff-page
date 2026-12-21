@@ -2,13 +2,14 @@ const { readDiffs } = require('./git-diff')
 const { readCommits, readCommitPatches } = require('./commits')
 const { addLinks } = require('./links')
 const { buildPayload } = require('./payload')
+const { readMarks } = require('./marks')
 const { renderPage } = require('./render')
 const { untrackedPatches } = require('./untracked')
 
 const MAX_VIEWS = 100
 const DEFAULTS = {
   style: 'unified', collapse: [], collapseTests: true, summary: 'open', diffStyle: 'word',
-  csp: false, untracked: false, maxBytes: Infinity, maxFullBytes: Infinity, links: true,
+  csp: false, untracked: false, maxBytes: Infinity, maxFullBytes: Infinity, links: true, commitCopies: false,
 }
 
 function buildPage(opts, assets) {
@@ -28,6 +29,7 @@ function buildPage(opts, assets) {
     const { range, flags, pathspec, ...rc } = readCommits(cwd, o.gitArgs)
     const { warnings: w, ...diffs } = readDiffs(cwd, o.gitArgs, caps)
     warnings.push(...w)
+    const marks = readMarks(cwd, o.gitArgs, diffs.normal)
     if (o.untracked) {
       const { text, omitted } = untrackedPatches(cwd)
       diffs.normal += text
@@ -46,11 +48,12 @@ function buildPage(opts, assets) {
         for (const c of commits) {
           const v = views.get(c.sha)
           if (!v && !pathspec.length) warnings.push({ msg: 'commit-views-missing', fields: { sha: c.sha } })
-          c.files = v ? buildPayload({ ...v, ...common, title: '' }).files : []
+          const args = [...flags, c.sha + '~1', c.sha, '--', ...pathspec]
+          c.files = v ? buildPayload({ ...v, ...common, title: '', marks: readMarks(cwd, args, v.normal, { copies: o.commitCopies }) }).files : []
         }
       }
     }
-    payload = { ...buildPayload({ ...diffs, ...common, title }), ...rc, commits }
+    payload = { ...buildPayload({ ...diffs, ...common, title, marks }), ...rc, commits }
   }
   if (o.uncommitted !== undefined) payload.uncommitted = o.uncommitted
   const html = renderPage({ ...payload, summary: o.summary, diffStyle: o.diffStyle }, assets, { csp: o.csp })

@@ -21,15 +21,26 @@ function dirty(cwd, cached) {
   }
 }
 
-function readCommits(cwd, gitArgs) {
+function parseRevs(cwd, gitArgs) {
   const sep = gitArgs.indexOf('--')
   const revArgs = sep < 0 ? gitArgs : gitArgs.slice(0, sep)
+  const shas = git(cwd, ['rev-parse', '--revs-only', ...revArgs]).split('\n').filter((s) => /^\^?[0-9a-f]{40,64}$/.test(s))
+  return { revArgs, P: shas.filter((s) => s[0] !== '^'), N: shas.filter((s) => s[0] === '^') }
+}
+
+function newSide(cwd, gitArgs) {
+  const { revArgs, P, N } = parseRevs(cwd, gitArgs)
+  if (P.length === 2 && !N.length) return { rev: P[1] }
+  if (P.length && N.length) return { rev: P[0] }
+  return revArgs.includes('--cached') || revArgs.includes('--staged') ? { cached: true } : { worktree: true }
+}
+
+function readCommits(cwd, gitArgs) {
+  const sep = gitArgs.indexOf('--')
   const pathspec = sep < 0 ? [] : gitArgs.slice(sep + 1)
-  const flags = revArgs.filter((a) => SHAPING.test(a))
   try {
-    const shas = git(cwd, ['rev-parse', '--revs-only', ...revArgs]).split('\n').filter((s) => /^\^?[0-9a-f]{40,64}$/.test(s))
-    const P = shas.filter((s) => s[0] !== '^')
-    const N = shas.filter((s) => s[0] === '^')
+    const { revArgs, P, N } = parseRevs(cwd, gitArgs)
+    const flags = revArgs.filter((a) => SHAPING.test(a))
     let range
     let single = false
     if (N.length && P.length) range = [P[0], ...N]
@@ -87,4 +98,4 @@ function readCommitPatches(cwd, { range, flags, pathspec }, { maxBytes = VIEWS_C
   return { views, warnings }
 }
 
-module.exports = { readCommits, readCommitPatches }
+module.exports = { readCommits, readCommitPatches, newSide }

@@ -8,6 +8,8 @@
   --dp-del: var(--d2h-del-label-color);
   --dp-link: #0969da;
   --dp-hover: rgba(128, 128, 128, .18);
+  --dp-moved: #8250df;
+  --dp-copied: #1b7c83;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -19,6 +21,8 @@
     --dp-add: var(--d2h-dark-ins-label-color);
     --dp-del: var(--d2h-dark-del-label-color);
     --dp-link: #4493f8;
+    --dp-moved: #a371f7;
+    --dp-copied: #39c5cf;
   }
 }
 html { overflow-anchor: none; }
@@ -90,3 +94,30 @@ tr > td.d2h-info { height: 32px; box-sizing: border-box; }
 
 .dp-add { color: var(--dp-add); }
 .dp-del { color: var(--dp-del); }
+
+.dp-file .d2h-file-wrapper { position: relative; }
+tr.dp-moved > td { background: color-mix(in srgb, var(--dp-moved) 20%, var(--dp-bg)) !important; }
+tr.dp-copied > td { background: color-mix(in srgb, var(--dp-copied) 20%, var(--dp-bg)) !important; }
+tr.dp-copysrc > td { background: color-mix(in srgb, var(--dp-copied) 9%, var(--dp-bg)) !important; }
+tr.dp-moved .d2h-code-line ins, tr.dp-moved .d2h-code-line del, tr.dp-moved .d2h-code-side-line ins, tr.dp-moved .d2h-code-side-line del,
+tr.dp-copied .d2h-code-line ins, tr.dp-copied .d2h-code-side-line ins { background: none; }
+tr.dp-flash > td { animation: dp-flash 1.2s ease-out; }
+@keyframes dp-flash { 0%, 50% { box-shadow: inset 0 0 0 100vmax rgba(255, 190, 0, .35); } 100% { box-shadow: none; } }
+
+svg.dp-arrows { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.dp-arrow, .dp-bracket { fill: none; stroke-width: 2; }
+.dp-arrow-moved, .dp-bracket-moved { stroke: var(--dp-moved); }
+.dp-arrow-copied, .dp-bracket-copied { stroke: var(--dp-copied); }
+.dp-arrow-copied { stroke-dasharray: 5 4; }
+.dp-head-moved { fill: var(--dp-moved); }
+.dp-head-copied { fill: var(--dp-copied); }
+.dp-collapsed svg.dp-arrows { display: none; }
+.dp-has-arrows .d2h-files-diff { gap: 48px; }
+.dp-has-arrows .d2h-file-side-diff { flex: 1 1 0; min-width: 0; width: auto; }
+.dp-has-arrows .d2h-file-diff { margin-left: 72px; }
+
+.dp-chip { float: right; position: sticky; right: 8px; margin-left: 12px; padding: 0 8px; border: 1px solid currentColor; border-radius: 10px; background: var(--dp-panel); font: 11px/16px -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; white-space: nowrap; user-select: none; }
+.dp-chip-moved { color: var(--dp-moved); }
+.dp-chip-copied { color: var(--dp-copied); }
+button.dp-chip:hover { background: var(--dp-hover); }
+#dp-marks { flex-basis: 100%; color: var(--dp-dim); }
