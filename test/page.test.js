@@ -663,11 +663,24 @@ test('moved and copied code is drawn with arrows and chips', async () => {
       assert.equal(await gj.locator('tr.dp-copysrc:not(.dp-peer)').count(), 6)
       assert.equal(await gj.locator('.dp-chip').count(), 0)
 
-      const shadow = await b.locator('tr.dp-moved > td').first().evaluate(e => getComputedStyle(e).boxShadow)
-      assert.equal(shadow, 'none')
-      const tint = await b.locator('tr.dp-moved > td').first().evaluate(e => getComputedStyle(e).backgroundColor)
-      const plain = await b.locator('tr:not(.dp-moved):not(.dp-copied) > td.d2h-ins').first().evaluate(e => getComputedStyle(e).backgroundColor)
-      assert.notEqual(tint, plain)
+      const same = await page.evaluate(() => {
+        const bg = e => { const c = getComputedStyle(e); return c.backgroundColor + c.backgroundImage };
+        const marks = ['dp-moved', 'dp-copied', 'dp-copysrc'];
+        return [...document.querySelectorAll(marks.map(m => `tr.${m} > td`).join())].map(t => {
+          const cl = t.parentElement.classList, had = marks.filter(m => cl.contains(m));
+          const moved = bg(t);
+          cl.remove(...had);
+          const plain = bg(t);
+          cl.add(...had);
+          return [t.className, moved === plain];
+        });
+      });
+      assert.ok(same.some(([c]) => c.includes('d2h-del')) && same.some(([c]) => c.includes('d2h-ins')), JSON.stringify(same));
+      assert.deepEqual(same.filter(([, ok]) => !ok), []);
+      for (const side of ['d2h-del', 'd2h-ins']) {
+        assert.match(await page.locator(`tr.dp-moved > td.${side}:first-child`).first().evaluate(e => { e.style.animation = 'none'; return getComputedStyle(e).boxShadow }), /4px/);
+      }
+      assert.match(await page.locator('tr.dp-copied > td:first-child').first().evaluate(e => { e.style.animation = 'none'; return getComputedStyle(e).boxShadow }), /4px/);
       assert.equal(await page.locator('#dp-marks').innerText(), 'Moved 21 lines \u00b7 Copied 12 lines')
 
       const before = [await page.locator('path.dp-arrow').count(), await page.locator('tr.dp-moved').count(), await page.locator('.dp-chip').count()]

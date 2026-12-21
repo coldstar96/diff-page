@@ -96,11 +96,8 @@ tr > td.d2h-info { height: 32px; box-sizing: border-box; }
 .dp-del { color: var(--dp-del); }
 
 .dp-file .d2h-file-wrapper { position: relative; }
-tr.dp-moved > td { background: color-mix(in srgb, var(--dp-moved) 20%, var(--dp-bg)) !important; }
-tr.dp-copied > td { background: color-mix(in srgb, var(--dp-copied) 20%, var(--dp-bg)) !important; }
-tr.dp-copysrc > td { background: color-mix(in srgb, var(--dp-copied) 9%, var(--dp-bg)) !important; }
-tr.dp-moved .d2h-code-line ins, tr.dp-moved .d2h-code-line del, tr.dp-moved .d2h-code-side-line ins, tr.dp-moved .d2h-code-side-line del,
-tr.dp-copied .d2h-code-line ins, tr.dp-copied .d2h-code-side-line ins { background: none; }
+tr.dp-moved > td:first-child { box-shadow: inset 4px 0 0 color-mix(in srgb, var(--dp-moved) 55%, transparent); }
+tr.dp-copied > td:first-child, tr.dp-copysrc > td:first-child { box-shadow: inset 4px 0 0 color-mix(in srgb, var(--dp-copied) 55%, transparent); }
 tr.dp-flash > td { animation: dp-flash 1.2s ease-out; }
 @keyframes dp-flash { 0%, 50% { box-shadow: inset 0 0 0 100vmax rgba(255, 190, 0, .35); } 100% { box-shadow: none; } }
 
