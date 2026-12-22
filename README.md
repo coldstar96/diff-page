@@ -20,7 +20,7 @@ highlighting.
 ## Install
 
 ```
-npm install -g github:coldstar96/diff-page
+npm install -g git-diff-page
 ```
 
 Or from a clone: `npm install && npm link`. Needs Node 22.20 or newer.

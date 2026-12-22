@@ -1,5 +1,5 @@
 {
-  "name": "diff-page",
+  "name": "git-diff-page",
   "version": "0.1.0",
   "description": "Interactive, self-contained HTML pages for git diffs: commit list, code/test counts, collapsible files, context expansion, Unified/Split, moved/copied code.",
   "license": "MIT",
