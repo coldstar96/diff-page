@@ -39,6 +39,8 @@ Options:
                                  without / matches the file name anywhere
       --collapse-tests           start test files collapsed (default)
       --no-collapse-tests        show test files open
+      --pr                       link commits and their pull requests (default)
+      --no-pr                    no commit or PR links, and no gh lookup
   -h, --help                     this text
   -v, --version                  print the version
 
@@ -58,6 +60,7 @@ const options = {
   C: { type: 'string', short: 'C' },
   collapse: { type: 'string', multiple: true, default: [] },
   'collapse-tests': { type: 'boolean', default: true },
+  pr: { type: 'boolean', default: true },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
 }
@@ -103,7 +106,7 @@ function main() {
   if (v.help) return process.stdout.write(HELP)
   if (v.version) return console.log(require('../package.json').version)
   const cwd = path.resolve(v.C || '.')
-  const opts = { title: v.title || branch(cwd) || 'Diff', style: v.style === 'side' ? 'split' : 'unified', collapse: v.collapse, collapseTests: v['collapse-tests'], summary: v.summary, diffStyle: v.diffStyle }
+  const opts = { title: v.title || branch(cwd) || 'Diff', style: v.style === 'side' ? 'split' : 'unified', collapse: v.collapse, collapseTests: v['collapse-tests'], summary: v.summary, diffStyle: v.diffStyle, links: v.pr }
   let html
   try {
     if (v.input === 'command') {

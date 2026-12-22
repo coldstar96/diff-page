@@ -3,7 +3,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { newSide } = require('./commits')
 
-const MAX_HITS = 20, MAX_FILE = 1 << 20, MAX_TOTAL = 200 << 20
+const MAX_HITS = 20, MAX_FILE = 1 << 20
 const text = l => l.content.slice(1).trim()
 const alnum = s => s.replace(/[^\p{L}\p{N}]/gu, '').length
 const GENERATED = new Set(['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'Cargo.lock', 'Gemfile.lock', 'poetry.lock', 'composer.lock', 'go.sum', 'Package.resolved'])
@@ -12,9 +12,7 @@ const generated = p => {
   return GENERATED.has(b) || /\.(min\.js|min\.css|map)$/.test(b)
 }
 const anchors = texts => texts.flatMap((t, i) => (t.length >= 20 ? [i] : []))
-const git = (top, args, input) => execFileSync('git', ['-C', top, ...args], {
-  encoding: 'utf8', maxBuffer: 1 << 30, input, stdio: ['pipe', 'pipe', 'ignore'],
-})
+const git = (cwd, args, input) => execFileSync('git', ['-C', cwd, ...args], { maxBuffer: 1 << 30, input, stdio: ['pipe', 'pipe', 'ignore'] })
 
 function candidates(files, moved) {
   const out = []
@@ -44,65 +42,38 @@ function candidates(files, moved) {
   return out
 }
 
-const skipMode = m => m === '120000' || m === '160000'
-
-function listFiles(top, side) {
-  const out = []
-  if (side.rev) {
-    const raw = git(top, ['ls-tree', '-r', '-z', '--full-tree', '--format=%(objectmode) %(objectname) %(objectsize)\t%(path)', side.rev])
-    for (const rec of raw.split('\0')) {
-      const tab = rec.indexOf('\t')
-      if (tab < 0) continue
-      const [mode, oid, size] = rec.slice(0, tab).split(' ')
-      out.push({ mode, oid, size: +size, path: rec.slice(tab + 1) })
-    }
-  } else if (side.cached) {
-    for (const rec of git(top, ['ls-files', '-s', '-z']).split('\0')) {
-      const tab = rec.indexOf('\t')
-      if (tab < 0) continue
-      const [mode, oid, stage] = rec.slice(0, tab).split(' ')
-      if (stage === '0') out.push({ mode, oid, path: rec.slice(tab + 1) })
-    }
-    const sizes = git(top, ['cat-file', '--batch-check=%(objectsize)'], out.map(e => e.oid + '\n').join('')).split('\n')
-    out.forEach((e, i) => { e.size = +sizes[i] })
-  } else {
-    for (const p of git(top, ['ls-files', '-z']).split('\0')) if (p) out.push({ mode: '100644', path: p })
-  }
-  return out.filter(e => !skipMode(e.mode) && !generated(e.path) && !(e.size > MAX_FILE))
-}
-
-function* contents(top, side, entries) {
+function* blobs(cwd, side, paths) {
   if (!side.rev && !side.cached) {
-    for (const e of entries) {
+    const top = git(cwd, ['rev-parse', '--show-toplevel']).toString().trim()
+    for (const p of paths) {
       try {
-        const b = fs.readFileSync(path.join(top, e.path))
-        if (b.length <= MAX_FILE) yield [e.path, b]
+        const file = path.join(top, p)
+        const stat = fs.lstatSync(file)
+        if (stat.isFile() && stat.size <= MAX_FILE) yield [p, fs.readFileSync(file)]
       } catch {}
     }
     return
   }
-  const buf = execFileSync('git', ['-C', top, 'cat-file', '--batch'], {
-    maxBuffer: 1 << 30, input: entries.map(e => e.oid + '\n').join(''), stdio: ['pipe', 'pipe', 'ignore'],
+  const input = list => list.map(x => x + '\n').join('')
+  const specs = paths.map(p => (side.rev || ':0') + ':' + p)
+  const sizes = git(cwd, ['cat-file', '--batch-check'], input(specs)).toString().split('\n')
+  const small = paths.flatMap((p, i) => {
+    const m = /^(\S+) blob (\d+)$/.exec(sizes[i])
+    return m && +m[2] <= MAX_FILE ? [{ p, oid: m[1], size: +m[2] }] : []
   })
+  const buf = git(cwd, ['cat-file', '--batch'], input(small.map(e => e.oid)))
   let pos = 0
-  for (const e of entries) {
-    const nl = buf.indexOf(10, pos)
-    if (nl < 0) break
-    const head = buf.toString('utf8', pos, nl).split(' ')
-    pos = nl + 1
-    if (head[1] === 'missing') continue
-    const size = +head[2]
-    yield [e.path, buf.subarray(pos, pos + size)]
+  for (const { p, size } of small) {
+    pos = buf.indexOf(10, pos) + 1
+    yield [p, buf.subarray(pos, pos + size)]
     pos += size + 1
   }
 }
 
-function scan(top, side, wanted) {
-  const entries = listFiles(top, side)
-  if (entries.reduce((n, e) => n + (e.size || 0), 0) > MAX_TOTAL) return null
+function scan(cwd, side, paths, wanted) {
   const hits = new Map([...wanted].map(t => [t, []]))
   const cache = new Map()
-  for (const [p, b] of contents(top, side, entries)) {
+  for (const [p, b] of blobs(cwd, side, paths)) {
     if (b.includes(0)) continue
     const lines = b.toString('utf8').split('\n').map(s => s.trim())
     let kept = false
@@ -123,11 +94,10 @@ function findCopies(cwd, gitArgs, files, moved) {
     const cands = candidates(files, moved)
     if (!cands.length) return {}
     const side = newSide(cwd, gitArgs)
-    const top = git(cwd, ['rev-parse', '--show-toplevel']).trim()
     const wanted = new Set(cands.flatMap(c => c.anchors.map(k => c.texts[k])))
     if (!wanted.size) return {}
-    const found = scan(top, side, wanted)
-    if (!found) return {}
+    const paths = [...new Set(files.map(f => f.path))].filter(p => !generated(p) && !p.includes('\n'))
+    const found = scan(cwd, side, paths, wanted)
     const byPattern = found.hits
     const added = new Map(files.map(f => [f.path, new Set(f.lines.filter(l => l.type === 'insert').map(l => l.newNumber))]))
     const read = p => found.cache.get(p) || null

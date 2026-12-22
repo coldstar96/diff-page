@@ -294,35 +294,3 @@ test('in-place reindent is no move, a reindented move across unchanged code stay
     fs.rmSync(d, { recursive: true, force: true });
   }
 });
-
-const srcRepo = (copy = true) => {
-  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'src-repo-'))
-  const g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' })
-  const fill = (tag, n) => Array.from({ length: n }, (_, i) => `const ${tag}${i} = makeSomethingUnique(${i});`)
-  const block = fill('copied', 6)
-  fs.mkdirSync(path.join(d, 'lib'))
-  g('init', '-q', '-b', 'main')
-  fs.writeFileSync(path.join(d, 'lib/a.js'), [...fill('p', 10), ...block, ...fill('q', 10)].join('\n') + '\n')
-  g('add', '.')
-  g('commit', '-q', '-m', 'base')
-  fs.writeFileSync(path.join(d, 'b.js'), (copy ? [...fill('b', 5), ...block] : fill('b', 5)).join('\n') + '\n')
-  g('add', '.')
-  g('commit', '-q', '-m', 'copy')
-  return d
-}
-
-test('unchanged copy sources are appended as source files', () => {
-  const res = buildPage({ cwd: srcRepo(), gitArgs: ['HEAD~1..HEAD'], title: 'T' }, readAssets())
-  const files = payloadOf(res.html).files
-  assert.equal(res.files, 1)
-  assert.equal(files.length, 2)
-  const s = files[1]
-  assert.equal(s.path, 'lib/a.js')
-  assert.equal(s.source, true)
-  assert.equal(s.lines.length, 26)
-  assert.ok(s.lines.every(l => l[0] === ' '))
-  assert.deepEqual(s.ranges.map(r => [r.start, r.end, r.newStart]), [[7, 19, 8]])
-  assert.equal(files[0].source, undefined)
-  const none = buildPage({ cwd: srcRepo(false), gitArgs: ['HEAD~1..HEAD'], title: 'T' }, readAssets())
-  assert.equal(payloadOf(none.html).files.some(f => f.source), false)
-})

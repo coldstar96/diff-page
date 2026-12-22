@@ -62,7 +62,7 @@ function buildAll(normal, full, opts, marks) {
   return parse(normal).map(f => ({ key: key(f), file: { ...buildFile(f, fullByKey.get(key(f)), ...opts), marks: marks[key(f)] || [] } }))
 }
 
-function buildPayload({ normal, full, normalW, fullW, title, style, collapse = [], collapseTests = false, maxChars = 1_000_000, marks = {}, marksW = marks, sources = () => [] }) {
+function buildPayload({ normal, full, normalW, fullW, title, style, collapse = [], collapseTests = false, maxChars = 1_000_000, marks = {}, marksW = marks }) {
   const strip = s => s === undefined ? s : s.replaceAll('\0', '')
   const opts = [collapse, collapseTests, maxChars]
   const files = buildAll(strip(normal), strip(full), opts, marks)
@@ -74,8 +74,7 @@ function buildPayload({ normal, full, normalW, fullW, title, style, collapse = [
       if (!w || JSON.stringify(w) !== JSON.stringify(f.file)) whitespace[i] = w
     })
   }
-  const diffFiles = files.map(f => f.file)
-  return { title, style, files: [...diffFiles, ...sources(diffFiles)], whitespace }
+  return { title, style, files: files.map(f => f.file), whitespace }
 }
 
 module.exports = { buildPayload, key }

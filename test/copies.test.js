@@ -14,6 +14,7 @@ const w = (f, s) => {
   fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true });
   fs.writeFileSync(path.join(dir, f), s);
 };
+const touch = (f) => fs.appendFileSync(path.join(dir, f), 'const touched = 1;\n');
 const commit = (msg) => {
   git('add', '-A');
   git('commit', '-q', '-m', msg);
@@ -42,13 +43,14 @@ const runsOf = (m, name) => Object.entries(m).filter(([k]) => k.endsWith('\0' + 
 const sha = (r) => git('rev-parse', r);
 const wipe = () => fs.rmSync(dir, { recursive: true, force: true });
 
-test('a block copied from an unchanged file is found, short repeats are not', () => {
+test('a block copied from a changed file is found, short repeats are not', () => {
   repo(() => {
     w('c.js', filler(2) + block);
     w('d.js', 'start\n');
     commit('base');
     w('d.js', 'start\n' + block);
     w('e.js', '}\n}\n}\nimport something from "x";\n');
+    touch('c.js');
     commit('copy');
   });
   const m = copies(['HEAD~1', 'HEAD']);
@@ -65,6 +67,7 @@ test('a source path containing a colon keeps its path', () => {
     w('d.js', 'start\n');
     commit('base');
     w('d.js', 'start\n' + block);
+    touch('lib/a:b.js');
     commit('copy');
   });
   assert.deepEqual(runsOf(copies(['HEAD~1', 'HEAD']), 'd.js')[0].other, { path: 'lib/a:b.js', line: 2 });
@@ -77,6 +80,7 @@ test('an uncommitted copy is found through the worktree', () => {
     commit('base');
     w('f.js', block);
     git('add', '-N', 'f.js');
+    touch('c.js');
   });
   assert.deepEqual(runsOf(copies(['HEAD']), 'f.js')[0].other, { path: 'c.js', line: 1 });
   wipe();
@@ -105,6 +109,7 @@ test('works from a subdirectory with the source in a sibling directory', () => {
     w('sub/d.js', 'start\n');
     commit('base');
     w('sub/d.js', 'start\n' + block);
+    touch('lib/c.js');
     commit('copy');
   });
   const m = copies(['HEAD~1', 'HEAD'], path.join(dir, 'sub'));
@@ -121,6 +126,7 @@ test('a copied block inside a larger addition is found, alone and mixed with new
     w('alone.ts', '// new file\n' + big);
     w('mixed.ts', '// first new line\n// second new line\n' + big + '// trailing new line\n');
     git('add', '-N', '.');
+    touch('src.ts');
   });
   const m = copies(['HEAD']);
   assert.deepEqual(runsOf(m, 'alone.ts'), [{ kind: 'copied', side: 'new', start: 2, end: 12, other: { path: 'src.ts', line: 2 } }]);
@@ -139,6 +145,7 @@ test('a 3-line block at an odd offset inside a larger addition is found', () => 
     commit('base');
     w('odd.ts', '// one\n// two\n// three\n' + three + '// four\n');
     git('add', '-N', '.');
+    touch('src.ts');
   });
   const m = copies(['HEAD']);
   assert.deepEqual(runsOf(m, 'odd.ts'), [{ kind: 'copied', side: 'new', start: 4, end: 6, other: { path: 'src.ts', line: 2 } }]);
@@ -151,6 +158,7 @@ test('a block copied inside package-lock.json is not reported', () => {
     commit('base');
     w('package-lock.json', big);
     git('add', '-N', '.');
+    touch('src.ts');
   });
   assert.deepEqual(runsOf(copies(['HEAD']), 'package-lock.json'), []);
   wipe();
@@ -165,9 +173,69 @@ test('a copy whose run comes last is found among hundreds of candidate lines', (
     commit('base');
     w('a.ts', 'start\n' + many);
     w('z.ts', 'start\n' + big);
+    touch('src.ts');
     commit('copy');
   });
   const m = copies(['HEAD~1', 'HEAD']);
   assert.deepEqual(runsOf(m, 'z.ts'), [{ kind: 'copied', side: 'new', start: 2, end: 12, other: { path: 'src.ts', line: 2 } }]);
+  wipe();
+});
+
+test('only changed files are searched, including their untouched lines', () => {
+  const other = block.replaceAll('Settings', 'Profile');
+  repo(() => {
+    w('unchanged.js', block);
+    w('changed.js', other + filler(10));
+    w('d.js', 'start\n');
+    commit('base');
+    w('d.js', 'start\n' + block + other);
+    touch('changed.js');
+  });
+  const want = [{ kind: 'copied', side: 'new', start: 8, end: 13, other: { path: 'changed.js', line: 1 } }];
+  assert.deepEqual(runsOf(copies(['HEAD']), 'd.js'), want);
+  commit('copy');
+  assert.deepEqual(runsOf(copies(['HEAD~1', 'HEAD']), 'd.js'), want);
+  wipe();
+});
+
+test('a staged file named like a stage number is a copy source', () => {
+  repo(() => {
+    w('1:foo.js', block);
+    commit('base');
+    w('f.js', block);
+    touch('1:foo.js');
+    git('add', '-A');
+  });
+  assert.deepEqual(runsOf(copies(['--cached', 'HEAD']), 'f.js')[0].other, { path: '1:foo.js', line: 1 });
+  wipe();
+});
+
+test('a changed file over 1 MB is never loaded from git', () => {
+  repo(() => {
+    w('c.js', block);
+    w('big.js', 'x'.repeat(1 << 20) + '\n' + filler(5));
+    w('d.js', 'start\n');
+    commit('base');
+    w('d.js', 'start\n' + block);
+    touch('c.js');
+    touch('big.js');
+    commit('copy');
+  });
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-'));
+  const log = path.join(bin, 'log');
+  const real = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *"cat-file --batch") tee '${log}' | '${real}' "$@" ;; *) exec '${real}' "$@" ;; esac\n`, { mode: 0o755 });
+  const old = process.env.PATH;
+  process.env.PATH = bin + path.delimiter + old;
+  try {
+    assert.equal(runsOf(copies(['HEAD~1', 'HEAD']), 'd.js')[0].other.path, 'c.js');
+  } finally {
+    process.env.PATH = old;
+  }
+  const asked = fs.readFileSync(log, 'utf8');
+  const asks = (f) => asked.includes(sha('HEAD:' + f)) || asked.includes(':' + f + '\n');
+  assert.equal(asks('c.js'), true);
+  assert.equal(asks('big.js'), false);
+  fs.rmSync(bin, { recursive: true, force: true });
   wipe();
 });

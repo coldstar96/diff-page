@@ -53,7 +53,7 @@
   }
 
   function buildTotals(box = el('div', { id: 'totals' })) {
-    const all = visible().filter(([f]) => !f.source)
+    const all = visible()
     const groups = [['code', all.filter(([f]) => !f.test)], ['tests', all.filter(([f]) => f.test)], ['total', all]]
     box.replaceChildren()
     for (const [name, list] of groups) {
@@ -73,12 +73,12 @@
   }
 
   function buildList(box = el('details', { id: 'files' })) {
-    const all = visible().filter(([f]) => !f.source)
+    const all = visible()
     box.replaceChildren(el('summary', { text: `Files changed (${all.length})` }))
-    for (const [name, isTest] of [['Code', false], ['Tests', true], ['Copy sources', null]]) {
+    for (const [name, isTest] of [['Code', false], ['Tests', true]]) {
       const ul = el('ul')
-      for (const [f, i] of isTest === null ? visible().filter(([f]) => f.source) : all) {
-        if (isTest === null || f.test === isTest) ul.append(el('li', {}, el('a', { href: '#dp-file-' + i, 'data-index': i, text: f.path }), ...(f.source ? [] : [' ', counts(f.meta.addedLines, f.meta.deletedLines)])))
+      for (const [f, i] of all) {
+        if (f.test === isTest) ul.append(el('li', {}, el('a', { href: '#dp-file-' + i, 'data-index': i, text: f.path }), ' ', counts(f.meta.addedLines, f.meta.deletedLines)))
       }
       if (ul.children.length) box.append(el('h3', { text: name }), ul)
     }
@@ -134,8 +134,7 @@
     label.classList.add('dp-viewed')
     const box = label.querySelector('input')
     box.checked = s.viewed
-    if (f.source) header.querySelector('.d2h-tag').textContent = 'SOURCE'
-    else header.insertBefore(counts(f.meta.addedLines, f.meta.deletedLines), label)
+    header.insertBefore(counts(f.meta.addedLines, f.meta.deletedLines), label)
     syncToggle(i)
     addGaps(i)
     markMoves(i)

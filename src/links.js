@@ -18,7 +18,7 @@ function prFromMessage(subject) {
 }
 
 function run(file, args) {
-  return execFileSync(file, args, { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GH_PROMPT_DISABLED: '1' } })
+  return execFileSync(file, args, { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GH_PROMPT_DISABLED: '1' } })
 }
 
 function lookup(repo, oids) {
@@ -30,7 +30,7 @@ function lookup(repo, oids) {
   return repository
 }
 
-function addLinks(cwd, commits) {
+function addLinks(cwd, commits, warnings = []) {
   if (!commits.length) return commits
   let repo = null
   try {
@@ -44,7 +44,9 @@ function addLinks(cwd, commits) {
   try {
     found = lookup(repo, head.map((c) => c.oid))
     confirmed = true
-  } catch {}
+  } catch (e) {
+    warnings.push({ msg: 'commit-links-lookup-failed', fields: { reason: e.code || 'failed' } })
+  }
   if (!confirmed) return commits
   const index = new Map(head.map((c, i) => [c, i]))
   for (const c of commits) {

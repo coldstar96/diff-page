@@ -93,3 +93,13 @@ test('addLinks with no commits never runs gh', () => {
     assert.equal(fs.existsSync(s.marker), false);
   });
 });
+
+test('addLinks gives up on a stalled gh quickly and says why', () => {
+  const s = setup('https://github.com/o/r.git', 'exec sleep 30');
+  const warnings = [];
+  const started = Date.now();
+  const [, b] = withGh(s, () => addLinks(s.repo, mk(), warnings));
+  assert.ok(Date.now() - started < 4000);
+  assert.equal(b.pr.url, 'https://github.com/o/r/pull/9');
+  assert.deepEqual(warnings, [{ msg: 'commit-links-lookup-failed', fields: { reason: 'ETIMEDOUT' } }]);
+});
