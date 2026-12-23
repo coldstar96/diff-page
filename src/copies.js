@@ -2,6 +2,7 @@ const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const { newSide } = require('./commits')
+const { trimEdges } = require('./edges')
 
 const MAX_HITS = 20, MAX_FILE = 1 << 20
 const text = l => l.content.slice(1).trim()
@@ -109,15 +110,17 @@ function findCopies(cwd, gitArgs, files, moved) {
         if (used.has(i) || !byPattern.has(t)) return
         let best = null
         for (const h of byPattern.get(t)) {
-          if ((added.get(h.path) || new Set()).has(h.line)) continue
+          const fresh = added.get(h.path) || new Set()
+          if (fresh.has(h.line)) continue
           const lines = read(h.path)
           const at = h.line - 1
           if (!lines || lines[at] !== t) continue
           let lo = i, hi = i
-          while (lo > 0 && !used.has(lo - 1) && lines[at - (i - lo) - 1] === c.texts[lo - 1]) lo--
-          while (hi < c.texts.length - 1 && !used.has(hi + 1) && lines[at + (hi - i) + 1] === c.texts[hi + 1]) hi++
-          while (lo < i && !c.texts[lo]) lo++
-          while (hi > i && !c.texts[hi]) hi--
+          while (lo > 0 && !used.has(lo - 1) && !fresh.has(h.line - (i - lo) - 1) && lines[at - (i - lo) - 1] === c.texts[lo - 1]) lo--
+          while (hi < c.texts.length - 1 && !used.has(hi + 1) && !fresh.has(h.line + (hi - i) + 1) && lines[at + (hi - i) + 1] === c.texts[hi + 1]) hi++
+          const [from, to] = trimEdges(c.texts.slice(lo, hi + 1))
+          hi = lo + to
+          lo += from
           const win = c.texts.slice(lo, hi + 1)
           if (win.filter(Boolean).length < 3 || alnum(win.join('')) < 60) continue
           if (!best || hi - lo > best.hi - best.lo) best = { lo, hi, path: h.path, line: at - (i - lo) + 1 }

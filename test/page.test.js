@@ -846,3 +846,51 @@ test('commit views draw their own moved arrows', async () => {
     fs.rmSync(d, { recursive: true, force: true })
   }
 });
+
+test('a partly folded copy source gets a chip until all of it is shown', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'page-fold-'))
+  try {
+    const g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' })
+    const fill = (tag, n) => Array.from({ length: n }, (_, i) => `const ${tag}${i} = makeSomethingUnique(${i});`).join('\n') + '\n'
+    const blk = [
+      'export function loadSettings(path) {',
+      '  const raw = readFileSync(path, "utf8");',
+      '  const parsed = JSON.parse(raw);',
+      '  validateSettingsShape(parsed);',
+      '  return parsed;',
+      '}',
+    ].join('\n') + '\n'
+    const base = fill('a', 10) + blk + fill('b', 30)
+    g('init', '-q', '-b', 'main')
+    fs.writeFileSync(path.join(d, 'a.js'), base)
+    g('add', '.')
+    g('commit', '-q', '-m', 'base')
+    for (const [shown, edited] of [['head', 'a8 ='], ['tail', 'b1 =']]) {
+      fs.writeFileSync(path.join(d, 'a.js'), base.replace(edited, 'changed =') + blk)
+      for (const style of ['line', 'side']) {
+        const f = path.join(out, `fold-${shown}-${style}.html`)
+        const r = spawnSync('node', [BIN, '-C', d, '-F', f, '-s', style], { encoding: 'utf8' })
+        assert.equal(r.status, 0, r.stderr)
+        const page = await open(f)
+        const a = file(page, 'a.js'), src = a.locator('tr.dp-copysrc:not(.dp-peer)'), from = a.getByRole('button', { name: '\u2190 Copied from a.js line 11' })
+        assert.equal(await src.count(), 2, shown)
+        assert.equal(await a.locator('path.dp-arrow').count(), 0, shown)
+        assert.equal(await from.count(), 1)
+        await from.click()
+        assert.equal(await src.count(), 6, shown)
+        assert.equal(await a.locator('path.dp-arrow-copied').count(), 1)
+        assert.equal(await a.locator('.dp-chip').count(), 0)
+        const off = await a.evaluate(e => {
+          const rows = e.querySelectorAll('tr.dp-copysrc:not(.dp-peer)')
+          const bracket = e.querySelector('path.dp-bracket-copied').getBoundingClientRect()
+          return [bracket.top - rows[0].getBoundingClientRect().top, rows[rows.length - 1].getBoundingClientRect().bottom - bracket.bottom]
+        })
+        for (const px of off) assert.ok(Math.abs(px - 1) < 0.5, `${shown} ${style} ${off}`)
+        assert.deepEqual(page.bad, [])
+        await page.close()
+      }
+    }
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true })
+  }
+})

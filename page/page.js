@@ -257,7 +257,7 @@
     let cands = []
     for (const p of pairsOf(f)) {
       const a = rowsFor(p.from.side, p.from.start, p.len), b = rowsFor(p.to.side, p.to.start, p.len)
-      if (!a.length || !b.length) continue
+      if (a.length < p.len || b.length < p.len) continue
       cands.push({ kind: p.kind, p, from: trsOf(a, 0), to: trsOf(b, 1), lo: Math.min(a[0].idx, b[0].idx), hi: Math.max(a[a.length - 1].idx, b[b.length - 1].idx) })
     }
     if (!split) {
@@ -386,7 +386,7 @@
 
   function jumpTo(k, side, line, count) {
     setCollapsed(k, false)
-    reveal(k, side, line)
+    for (let n = 0; n < count; n++) reveal(k, side, line + n)
     const rows = current.state[k].rows
     const hit = []
     for (let n = 0; n < count; n++) if (rows && rows[side].has(line + n)) hit.push(rows[side].get(line + n).tr)

@@ -171,3 +171,33 @@ test('swapped blocks stay moved', () => {
   });
   assert.ok(runsOf(m).length > 0);
 });
+
+test('a move covers only the block, not the edges it dragged along', () => {
+  const tail = body(2).replace(/filler/g, 'tail');
+  const moved = '}\n\n' + fn('', 'E') + '\n';
+  const after = body(2).replace(/filler/g, 'after');
+  const m = two('edges', {
+    'm.js': body(2) + moved + tail,
+    'n.js': body(2) + after,
+  }, {
+    'm.js': body(2) + tail,
+    'n.js': body(2) + moved + after,
+  });
+  assert.deepEqual(m, {
+    'm.js\0m.js': [{ kind: 'moved', side: 'old', start: 5, end: 13, other: { path: 'n.js', line: 5 } }],
+    'n.js\0n.js': [{ kind: 'moved', side: 'new', start: 5, end: 13, other: { path: 'm.js', line: 5 } }],
+  });
+});
+
+test('closers and a blank do not count towards a move', () => {
+  const moved = '}\n}\n\nconst onlyRealLine = computeSomethingExpensive(argumentOne);\n';
+  const tail = body(2).replace(/filler/g, 'tail');
+  const m = two('closers', {
+    'q.js': body(2) + moved + tail,
+    'r.js': body(2),
+  }, {
+    'q.js': body(2) + tail,
+    'r.js': body(2) + moved,
+  });
+  assert.deepEqual(m, {});
+});

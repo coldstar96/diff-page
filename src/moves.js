@@ -1,5 +1,6 @@
 const { execFileSync } = require('node:child_process')
 const { parse } = require('diff2html')
+const { trimEdges } = require('./edges')
 
 const ESC = String.fromCharCode(27)
 const ANSI = new RegExp(ESC + '\\[[0-9;]*m', 'g')
@@ -113,11 +114,12 @@ function readMoved(cwd, gitArgs) {
     const kept = dropSameArea(runs, pairs)
     const out = {}
     for (const r of kept) {
-      if (r.texts.filter(Boolean).length < MIN_LINES) continue
+      const [lo, hi] = trimEdges(r.texts)
+      if (r.texts.slice(lo, hi + 1).filter(Boolean).length < MIN_LINES) continue
       const p = pairs.get(r)
       const other = p && location(p)
       const alive = other && kept.some(o => o === p.o)
-      ;(out[key(r.file)] ||= []).push({ kind: 'moved', side: r.side, start: r.start, end: r.end, other: alive ? other : null })
+      ;(out[key(r.file)] ||= []).push({ kind: 'moved', side: r.side, start: r.start + lo, end: r.start + hi, other: alive ? { ...other, line: other.line + lo } : null })
     }
     return out
   } catch {

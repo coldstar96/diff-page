@@ -239,3 +239,39 @@ test('a changed file over 1 MB is never loaded from git', () => {
   fs.rmSync(bin, { recursive: true, force: true });
   wipe();
 });
+
+const lines = block.trimEnd().split('\n');
+const grown = (kept) => {
+  repo(() => {
+    w('c.js', kept.join('\n') + '\n');
+    w('d.js', 'start\n');
+    commit('base');
+    w('c.js', block);
+    w('d.js', 'start\n' + block);
+    commit('copy');
+  });
+  return runsOf(copies(['HEAD~1', 'HEAD']), 'd.js');
+};
+
+test('a copy source does not grow into lines added below it', () => {
+  assert.deepEqual(grown(lines.slice(0, 4)), [{ kind: 'copied', side: 'new', start: 2, end: 5, other: { path: 'c.js', line: 1 } }]);
+  wipe();
+});
+
+test('a copy source does not grow into lines added above it', () => {
+  assert.deepEqual(grown(lines.slice(2)), [{ kind: 'copied', side: 'new', start: 4, end: 7, other: { path: 'c.js', line: 3 } }]);
+  wipe();
+});
+
+test('a copy starts at its block, not at the end of the previous one', () => {
+  repo(() => {
+    w('c.js', filler(2) + '}\n\n' + block);
+    w('d.js', 'start\n');
+    commit('base');
+    w('d.js', 'start\n}\n\n' + block);
+    touch('c.js');
+    commit('copy');
+  });
+  assert.deepEqual(runsOf(copies(['HEAD~1', 'HEAD']), 'd.js'), [{ kind: 'copied', side: 'new', start: 4, end: 9, other: { path: 'c.js', line: 5 } }]);
+  wipe();
+});
