@@ -1,4 +1,9 @@
 const CLOSERS = /^[\])}]+[;,]*$/
+const MIN_SIZE = { lines: 3, chars: 120 }
+
+function isBigEnough(texts, min) {
+  return texts.filter(Boolean).length >= min.lines && texts.join('').replace(/\s/g, '').length >= min.chars
+}
 
 // A previous block's closers and the blank after them match by chance, so they are not part of this block.
 function trimEdges(texts) {
@@ -14,4 +19,4 @@ function trimEdges(texts) {
   return [lo, hi]
 }
 
-module.exports = { trimEdges }
+module.exports = { trimEdges, isBigEnough, MIN_SIZE }

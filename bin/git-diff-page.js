@@ -41,6 +41,10 @@ Options:
       --no-collapse-tests        show test files open
       --pr                       link commits and their pull requests (default)
       --no-pr                    no commit or PR links, and no gh lookup
+      --min-move-lines <n>       smallest moved/copied block to mark, in non-blank
+                                 lines (default 3)
+      --min-move-chars <n>       smallest moved/copied block to mark, in
+                                 non-whitespace characters (default 120)
   -h, --help                     this text
   -v, --version                  print the version
 
@@ -61,6 +65,8 @@ const options = {
   collapse: { type: 'string', multiple: true, default: [] },
   'collapse-tests': { type: 'boolean', default: true },
   pr: { type: 'boolean', default: true },
+  'min-move-lines': { type: 'string' },
+  'min-move-chars': { type: 'string' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
 }
@@ -90,6 +96,9 @@ function parse() {
   for (const [k, list] of Object.entries(CHOICES)) {
     if (!list.includes(v[k])) fail(`invalid value for ${k}: ${v[k]} (use ${list.join('|')})`)
   }
+  for (const k of ['min-move-lines', 'min-move-chars']) {
+    if (v[k] !== undefined && !/^[1-9]\d*$/.test(v[k])) fail(`invalid value for ${k}: ${v[k]} (use a whole number from 1)`)
+  }
   return { v, gitArgs }
 }
 
@@ -107,6 +116,8 @@ function main() {
   if (v.version) return console.log(require('../package.json').version)
   const cwd = path.resolve(v.C || '.')
   const opts = { title: v.title || branch(cwd) || 'Diff', style: v.style === 'side' ? 'split' : 'unified', collapse: v.collapse, collapseTests: v['collapse-tests'], summary: v.summary, diffStyle: v.diffStyle, links: v.pr }
+  if (v['min-move-lines']) opts.minMoveLines = +v['min-move-lines']
+  if (v['min-move-chars']) opts.minMoveChars = +v['min-move-chars']
   let html
   try {
     if (v.input === 'command') {

@@ -13,6 +13,8 @@ export interface BuildPageOptions {
   maxBytes?: number
   maxFullBytes?: number
   links?: boolean
+  minMoveLines?: number
+  minMoveChars?: number
   uncommitted?: boolean
 }
 export interface BuildWarning { msg: string; fields: Record<string, unknown> }

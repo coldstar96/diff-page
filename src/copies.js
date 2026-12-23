@@ -2,11 +2,10 @@ const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
 const { newSide } = require('./commits')
-const { trimEdges } = require('./edges')
+const { trimEdges, isBigEnough, MIN_SIZE } = require('./edges')
 
 const MAX_HITS = 20, MAX_FILE = 1 << 20
 const text = l => l.content.slice(1).trim()
-const alnum = s => s.replace(/[^\p{L}\p{N}]/gu, '').length
 const GENERATED = new Set(['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'Cargo.lock', 'Gemfile.lock', 'poetry.lock', 'composer.lock', 'go.sum', 'Package.resolved'])
 const generated = p => {
   const b = p.split('/').pop()
@@ -15,7 +14,7 @@ const generated = p => {
 const anchors = texts => texts.flatMap((t, i) => (t.length >= 20 ? [i] : []))
 const git = (cwd, args, input) => execFileSync('git', ['-C', cwd, ...args], { maxBuffer: 1 << 30, input, stdio: ['pipe', 'pipe', 'ignore'] })
 
-function candidates(files, moved) {
+function candidates(files, moved, min) {
   const out = []
   for (const f of files) {
     if (generated(f.path)) continue
@@ -25,7 +24,7 @@ function candidates(files, moved) {
     }
     let run = null
     const flush = () => {
-      if (run && run.texts.filter(Boolean).length >= 3) out.push({ ...run, anchors: anchors(run.texts) })
+      if (run && isBigEnough(run.texts, min)) out.push({ ...run, anchors: anchors(run.texts) })
       run = null
     }
     for (const l of f.lines) {
@@ -90,9 +89,9 @@ function scan(cwd, side, paths, wanted) {
   return { hits, cache }
 }
 
-function findCopies(cwd, gitArgs, files, moved) {
+function findCopies(cwd, gitArgs, files, moved, min = MIN_SIZE) {
   try {
-    const cands = candidates(files, moved)
+    const cands = candidates(files, moved, min)
     if (!cands.length) return {}
     const side = newSide(cwd, gitArgs)
     const wanted = new Set(cands.flatMap(c => c.anchors.map(k => c.texts[k])))
@@ -122,7 +121,7 @@ function findCopies(cwd, gitArgs, files, moved) {
           hi = lo + to
           lo += from
           const win = c.texts.slice(lo, hi + 1)
-          if (win.filter(Boolean).length < 3 || alnum(win.join('')) < 60) continue
+          if (!isBigEnough(win, min)) continue
           if (!best || hi - lo > best.hi - best.lo) best = { lo, hi, path: h.path, line: at - (i - lo) + 1 }
         }
         if (!best) return

@@ -894,3 +894,61 @@ test('a partly folded copy source gets a chip until all of it is shown', async (
     fs.rmSync(d, { recursive: true, force: true })
   }
 })
+
+const moveFixture = async (before, after, check) => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'page-src-'))
+  try {
+    const g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' })
+    g('init', '-q', '-b', 'main')
+    for (const [msg, files] of [['base', before], ['move', after]]) {
+      for (const [f, parts] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true })
+        fs.writeFileSync(path.join(d, f), parts.flat().join('\n') + '\n')
+      }
+      g('add', '.')
+      g('commit', '-q', '-m', msg)
+    }
+    for (const style of ['line', 'side']) {
+      const f = path.join(out, `src-${style}.html`)
+      const r = spawnSync('node', [BIN, '-C', d, '-F', f, '-s', style, '--', 'HEAD~1..HEAD'], { encoding: 'utf8' })
+      assert.equal(r.status, 0, r.stderr)
+      const page = await open(f)
+      await check(page, style)
+      assert.deepEqual(page.bad, [])
+      await page.close()
+    }
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true })
+  }
+}
+const movable = tag => [
+  `const ${tag}Config = loadConfigurationFromDisk("${tag}");`,
+  `const ${tag}Result = await runExpensiveOperation(${tag}Config);`,
+  `renderResultsToTheScreen(${tag}Result, ${tag}Config);`,
+  `await persistResultsToStorage(${tag}Result);`,
+]
+const gap = tag => Array.from({ length: 8 }, (_, i) => `const ${tag}${i} = makeSomethingUnique(${i});`)
+
+test('an arrow that lies inside a longer arrow is not drawn', async () => {
+  const [x, y, z] = ['xray', 'yankee', 'zulu'].map(movable)
+  await moveFixture(
+    { 'a.js': [x, y, z, gap('k'), gap('m')] },
+    { 'a.js': [gap('k'), x, y, gap('m'), y, z] },
+    async (page, style) => {
+      assert.equal(await page.locator('path.dp-arrow-moved').count(), 2, style)
+    })
+})
+
+test('a label says how many more sources match, next to an arrow too', async () => {
+  const twin = movable('twin')
+  await moveFixture(
+    { 'one/a.js': [twin, gap('p')], 'one/b.js': [gap('q')], 'two/a.js': [twin, gap('r')] },
+    { 'one/a.js': [gap('p')], 'one/b.js': [gap('q'), twin], 'two/a.js': [gap('r'), twin] },
+    async (page, style) => {
+      const chips = name => file(page, name).locator('.dp-chip').allTextContents()
+      assert.deepEqual(await chips('one/a.js'), ['\u2192 Moved to one/b.js line 9 (+1 more)'], style)
+      assert.deepEqual(await chips('one/b.js'), ['\u2190 Moved from one/a.js line 1 (+1 more)'], style)
+      assert.deepEqual(await chips('two/a.js'), ['\u2192 Moved to two/a.js line 9 (+1 more)', '\u2190 Moved from two/a.js line 1 (+1 more)'], style)
+      assert.equal(await file(page, 'two/a.js').locator('path.dp-arrow-moved').count(), 1, style)
+    })
+})

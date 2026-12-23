@@ -19,10 +19,10 @@ const commit = (msg) => {
   git('add', '-A');
   git('commit', '-q', '-m', msg);
 };
-const copies = (args, cwd = dir) => {
+const copies = (args, cwd = dir, min) => {
   const raw = execFileSync('git', ['-C', cwd, 'diff', '--no-color', ...args], { encoding: 'utf8' });
   const files = parse(raw).map((f) => ({ key: f.oldName + '\0' + f.newName, path: f.newName, lines: f.blocks.flatMap((b) => b.lines) }));
-  return findCopies(cwd, args, files, {});
+  return findCopies(cwd, args, files, {}, min);
 };
 const block = [
   'export function loadSettings(path) {',
@@ -241,7 +241,7 @@ test('a changed file over 1 MB is never loaded from git', () => {
 });
 
 const lines = block.trimEnd().split('\n');
-const grown = (kept) => {
+const grown = (kept, min) => {
   repo(() => {
     w('c.js', kept.join('\n') + '\n');
     w('d.js', 'start\n');
@@ -250,7 +250,7 @@ const grown = (kept) => {
     w('d.js', 'start\n' + block);
     commit('copy');
   });
-  return runsOf(copies(['HEAD~1', 'HEAD']), 'd.js');
+  return runsOf(copies(['HEAD~1', 'HEAD'], dir, min), 'd.js');
 };
 
 test('a copy source does not grow into lines added below it', () => {
@@ -259,7 +259,7 @@ test('a copy source does not grow into lines added below it', () => {
 });
 
 test('a copy source does not grow into lines added above it', () => {
-  assert.deepEqual(grown(lines.slice(2)), [{ kind: 'copied', side: 'new', start: 4, end: 7, other: { path: 'c.js', line: 3 } }]);
+  assert.deepEqual(grown(lines.slice(2), { lines: 3, chars: 60 }), [{ kind: 'copied', side: 'new', start: 4, end: 7, other: { path: 'c.js', line: 3 } }]);
   wipe();
 });
 
@@ -274,4 +274,36 @@ test('a copy starts at its block, not at the end of the previous one', () => {
   });
   assert.deepEqual(runsOf(copies(['HEAD~1', 'HEAD']), 'd.js'), [{ kind: 'copied', side: 'new', start: 4, end: 9, other: { path: 'c.js', line: 5 } }]);
   wipe();
+});
+
+const copied = (text, run) => {
+  repo(() => {
+    w('c.js', text);
+    w('d.js', 'start\n');
+    commit('base');
+    w('d.js', 'start\n' + text);
+    touch('c.js');
+    commit('copy');
+  });
+  run((min) => runsOf(copies(['HEAD~1', 'HEAD'], dir, min), 'd.js'));
+  wipe();
+};
+
+test('a copy under the default size is marked only with a smaller minimum', () => {
+  const short = [
+    'const first = loadFirstThing(options);',
+    'const second = loadSecondThing(first);',
+    'return combine(first, second);',
+  ].join('\n') + '\n';
+  copied(short, (marks) => {
+    assert.deepEqual(marks(), []);
+    assert.equal(marks({ lines: 3, chars: 60 }).length, 1);
+  });
+});
+
+test('a raised line minimum hides a four-line copy', () => {
+  copied(big.split('\n').slice(0, 4).join('\n') + '\n', (marks) => {
+    assert.equal(marks().length, 1);
+    assert.deepEqual(marks({ lines: 5, chars: 1 }), []);
+  });
 });

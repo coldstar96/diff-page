@@ -249,7 +249,7 @@ test('buildPage returns moved marks for a git range', () => {
     g('commit', '-q', '-m', 'base')
     fs.writeFileSync(path.join(d, 'a.js'), fill('a') + blk)
     g('commit', '-q', '-am', 'move')
-    const payload = payloadOf(buildPage({ cwd: d, gitArgs: ['HEAD~1..HEAD'], title: 'T' }, readAssets()).html)
+    const payload = payloadOf(buildPage({ cwd: d, gitArgs: ['HEAD~1..HEAD'], title: 'T', minMoveChars: 40 }, readAssets()).html)
     assert.ok(payload.files[0].marks.some((m) => m.kind === 'moved'));
   } finally {
     fs.rmSync(d, { recursive: true, force: true })
@@ -294,3 +294,51 @@ test('in-place reindent is no move, a reindented move across unchanged code stay
     fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+test('the minimum size flags reach the marks of every view', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'index-min-'))
+  try {
+    const g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' })
+    const put = (f, parts) => fs.writeFileSync(path.join(d, f), parts.flat().join('\n') + '\n')
+    const fill = Array.from({ length: 30 }, (_, i) => `const filler${i} = makeSomethingUnique(${i});`)
+    const moved = ['const first = loadFirstThing(options);', 'const second = loadSecondThing(first);', 'return combine(first, second);']
+    const copied = ['const third = loadThirdThing(options);', 'const fourth = loadFourthThing(third);', 'return combine(third, fourth);']
+    g('init', '-q', '-b', 'main')
+    put('a.js', [moved, fill, copied])
+    g('add', '.')
+    g('commit', '-q', '-m', 'base')
+    put('a.js', [fill.map((l, i) => (i === 15 ? '    ' + l : l)), moved, copied])
+    put('c.js', ['// copy', copied])
+    g('add', '.')
+    g('commit', '-q', '-m', 'move')
+    put('z.txt', ['z'])
+    g('add', '.')
+    g('commit', '-q', '-m', 'other')
+    const run = (flags) => spawnSync('node', [BIN, '-C', d, '-o', 'stdout', '--no-pr', ...flags, '--', 'HEAD~2..HEAD'], { encoding: 'utf8', maxBuffer: 1 << 28 })
+    const views = (flags) => {
+      const r = run(flags)
+      assert.equal(r.status, 0, r.stderr)
+      const p = payloadOf(r.stdout)
+      const a = p.files.findIndex((f) => f.path === 'a.js')
+      const kinds = (f) => [...new Set(f.marks.map((m) => m.kind))].sort()
+      return {
+        all: kinds(p.files[a]),
+        copy: kinds(p.files.find((f) => f.path === 'c.js')),
+        whitespace: kinds(p.whitespace[a]),
+        commit: kinds(p.commits[0].files.find((f) => f.path === 'a.js')),
+      }
+    }
+    assert.deepEqual(views([]), { all: [], copy: [], whitespace: [], commit: [] })
+    assert.deepEqual(views(['--min-move-chars', '60']), { all: ['moved'], copy: ['copied'], whitespace: ['moved'], commit: ['moved'] })
+    assert.deepEqual(views(['--min-move-chars', '60', '--min-move-lines', '4']), { all: [], copy: [], whitespace: [], commit: [] })
+    for (const flag of ['min-move-lines', 'min-move-chars']) {
+      for (const bad of ['0', 'x', '1.5']) {
+        const r = run(['--' + flag, bad])
+        assert.equal(r.status, 1)
+        assert.match(r.stderr, new RegExp('invalid value for ' + flag))
+      }
+    }
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true })
+  }
+})

@@ -178,8 +178,10 @@
       seen.add(key)
       out.push({ kind: r.kind, from, to, len })
     }
-    pairCache.set(f, out)
-    return out
+    const inside = (p, q) => p !== q && p.kind === q.kind && p.to.start - p.from.start === q.to.start - q.from.start && q.from.start <= p.from.start && p.from.start + p.len <= q.from.start + q.len
+    const outer = out.filter(p => !out.some(q => inside(p, q)))
+    pairCache.set(f, outer)
+    return outer
   }
 
   function scanRows(i) {
@@ -224,7 +226,7 @@
     if (!o) return chip(r.kind, 'Moved', null)
     const out = r.kind === 'moved' && r.side === 'old'
     const verb = r.kind === 'moved' ? 'Moved' : 'Copied'
-    return chip(r.kind, `${out ? `\u2192 ${verb} to` : `\u2190 ${verb} from`} ${o.path} line ${o.line}`, targetOf(f, r), o.line, len)
+    return chip(r.kind, `${out ? `\u2192 ${verb} to` : `\u2190 ${verb} from`} ${o.path} line ${o.line}${r.more ? ` (+${r.more} more)` : ''}`, targetOf(f, r), o.line, len)
   }
 
   function markMoves(i) {
@@ -294,7 +296,7 @@
       const len = r.end - r.start + 1
       let hit = false
       for (let n = 0; n < len; n++) if (covered.has(r.side + (r.start + n))) hit = true
-      if (!hit) put(r.side, rowsFor(r.side, r.start, len), runChip(f, r))
+      if (!hit || r.more) put(r.side, rowsFor(r.side, r.start, len), runChip(f, r))
     }
     for (const { g, k, r } of sources) {
       const len = r.end - r.start + 1
