@@ -1,4 +1,5 @@
 const { parse } = require('diff2html')
+const { filenameDiff } = require('diff2html/lib/render-utils')
 const { isTest, matchesGlob } = require('./classify')
 
 const key = f => f.oldName + '\0' + f.newName
@@ -26,6 +27,7 @@ function buildFile(file, fullFile, collapse, collapseTests, maxChars) {
     collapsed: (collapseTests && test) || collapse.some(g => matchesGlob(path, g)),
     expandable: false, binary: !!meta.isBinary, lines: [], eof: {}, ranges: [],
   }
+  if (meta.isRename) out.label = filenameDiff(meta)
   if (out.binary) return out
 
   let source = blocks, offsets = null

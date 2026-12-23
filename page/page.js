@@ -79,7 +79,7 @@
     for (const [name, isTest] of [['Code', false], ['Tests', true]]) {
       const ul = el('ul', { role: 'list' })
       for (const [f, i] of all) {
-        if (f.test === isTest) ul.append(el('li', {}, counts(f.meta.addedLines, f.meta.deletedLines), ' ', el('a', { href: '#dp-file-' + i, 'data-index': i, text: f.path })))
+        if (f.test === isTest) ul.append(el('li', {}, counts(f.meta.addedLines, f.meta.deletedLines), ' ', el('a', { href: '#dp-file-' + i, 'data-index': i, text: f.label || f.path })))
       }
       if (ul.children.length) rows.append(el('h3', { text: name }), ul)
     }
@@ -126,11 +126,14 @@
     b.textContent = s.collapsed ? '\u25b8' : '\u25be'
   }
 
+  const folder = p => p.slice(0, p.lastIndexOf('/') + 1)
+
   function decorate(i) {
     const f = fileAt(i), s = current.state[i], root = current.roots[i]
     const header = root.querySelector('.d2h-file-header')
     const toggle = el('button', { type: 'button', class: 'dp-toggle', 'aria-label': 'Show or hide ' + f.path, title: 'Show or hide ' + f.path })
     header.prepend(toggle)
+    if (f.meta.isRename && folder(f.meta.oldName) !== folder(f.meta.newName)) header.querySelector('.d2h-tag').textContent = 'MOVED'
     const label = header.querySelector('.d2h-file-collapse')
     label.classList.add('dp-viewed')
     const box = label.querySelector('input')

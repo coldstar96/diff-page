@@ -342,3 +342,134 @@ test('the minimum size flags reach the marks of every view', () => {
     fs.rmSync(d, { recursive: true, force: true })
   }
 })
+
+const numbered = tag => Array.from({ length: 30 }, (_, i) => `${tag} line ${i + 1}\n`).join('')
+const put = (d, f, s) => {
+  fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true })
+  fs.writeFileSync(path.join(d, f), s)
+}
+const mv = (d, from, to) => {
+  fs.mkdirSync(path.dirname(path.join(d, to)), { recursive: true })
+  fs.renameSync(path.join(d, from), path.join(d, to))
+}
+const committed = files => {
+  const { d, g } = mkRepo()
+  g('checkout', '-q', 'a.txt')
+  for (const [f, s] of Object.entries(files)) put(d, f, s)
+  g('add', '-A')
+  g('commit', '-q', '-m', 'more')
+  return { d, g }
+}
+const movedRepo = (from = 'old.txt', to = 'new/moved.txt') => {
+  const { d, g } = committed({ [from]: numbered('m') })
+  mv(d, from, to)
+  put(d, to, numbered('m').replace('line 15\n', 'line fifteen\n'))
+  return { d, g }
+}
+const filesOf = (cwd, opts) => payloadOf(buildPage({ cwd, ...args, ...opts }, readAssets()).html).files
+const summary = files => files.map(f => [f.meta.oldName, f.meta.newName, !!f.meta.isRename]).sort()
+
+test('a file moved without git is paired with its old path', () => {
+  const { d } = movedRepo()
+  put(d, 'other.txt', numbered('other'))
+  const files = filesOf(d)
+  assert.deepEqual(summary(files), [['old.txt', 'new/moved.txt', true]])
+  assert.deepEqual([files[0].meta.addedLines, files[0].meta.deletedLines], [1, 1])
+  assert.equal(files[0].expandable, true)
+  assert.ok(files[0].lines.length > 30)
+})
+
+test('pairing handles spaces, a subfolder cwd and a listed untracked path', () => {
+  const { d } = movedRepo('sub/old name.txt', 'sub/new name.txt')
+  const sub = path.join(d, 'sub')
+  const pair = ['sub/old name.txt', 'sub/new name.txt', true]
+  assert.deepEqual(summary(filesOf(sub)), [pair])
+  assert.deepEqual(summary(filesOf(sub, { untracked: ['new name.txt'] })), [pair])
+  put(d, 'sub/other.txt', numbered('other'))
+  const files = filesOf(sub, { untracked: ['new name.txt', 'other.txt'] })
+  assert.deepEqual(files.map(f => f.meta.newName), ['sub/new name.txt', 'other.txt'])
+})
+
+test('a paired file is not listed again as untracked', () => {
+  const { d } = movedRepo()
+  const pair = ['old.txt', 'new/moved.txt', true]
+  assert.deepEqual(summary(filesOf(d, { untracked: ['new/moved.txt'] })), [pair])
+  assert.deepEqual(summary(filesOf(d, { untracked: true })), [pair])
+})
+
+test('a staged rename keeps its pair beside a similar untracked file', () => {
+  const { d, g } = committed({ 'r.txt': numbered('r'), 'old.txt': numbered('m') })
+  g('mv', 'r.txt', 'r2.txt')
+  put(d, 'r2.txt', numbered('r').replace('line 15\n', 'line fifteen\n'))
+  g('add', 'r2.txt')
+  put(d, 'r-copy.txt', numbered('r'))
+  mv(d, 'old.txt', 'new.txt')
+  assert.deepEqual(summary(filesOf(d)), [['old.txt', 'new.txt', true], ['r.txt', 'r2.txt', true]])
+})
+
+test('an untracked file over 1 MB is not paired', () => {
+  const big = numbered('b'.repeat(40000))
+  const { d } = committed({ 'big.txt': big, 'old.txt': numbered('m') })
+  assert.ok(big.length > 1024 * 1024)
+  mv(d, 'big.txt', 'big2.txt')
+  mv(d, 'old.txt', 'new.txt')
+  const files = filesOf(d)
+  assert.deepEqual(summary(files), [['big.txt', '/dev/null', false], ['old.txt', 'new.txt', true]])
+  assert.equal(files.find(f => f.path === 'big.txt').meta.isDeleted, true)
+})
+
+test('an untracked file with a clean filter is not run through it', () => {
+  const { d, g } = committed({ '.gitattributes': '*.dat filter=probe\n', 'old.txt': numbered('m') })
+  g('config', 'filter.probe.clean', 'echo %f >> .git/cleaned && cat')
+  mv(d, 'old.txt', 'new.txt')
+  put(d, 'u.dat', numbered('u'))
+  assert.deepEqual(summary(filesOf(d)), [['old.txt', 'new.txt', true]])
+  assert.equal(fs.existsSync(path.join(d, '.git', 'cleaned')), false)
+})
+
+const gitDir = d => Object.fromEntries(fs.readdirSync(path.join(d, '.git'), { recursive: true })
+  .filter(f => fs.statSync(path.join(d, '.git', f)).isFile())
+  .map(f => [f, fs.readFileSync(path.join(d, '.git', f)).toString('base64')]))
+
+test('a split index is left alone', () => {
+  const { d, g } = movedRepo()
+  g('config', 'core.splitIndex', 'true')
+  g('config', 'splitIndex.sharedIndexExpire', 'now')
+  g('update-index', '--split-index')
+  g('status')
+  const shared = () => Object.entries(gitDir(d)).filter(([f]) => f.startsWith('sharedindex.'))
+  const before = shared()
+  assert.ok(before.length)
+  const files = filesOf(d)
+  assert.deepEqual(shared(), before)
+  assert.deepEqual(summary(files), [['old.txt', '/dev/null', false]])
+  assert.match(g('status', '--porcelain'), /old\.txt/)
+})
+
+test('pairing leaves the index, .git and GIT_INDEX_FILE as they were', () => {
+  const { d, g } = movedRepo()
+  const emptyBlob = path.join('objects', 'e6', '9de29bb2d1d6434b8b29ae775ad8c2e48c5391')
+  const status = g('status', '--porcelain')
+  const before = gitDir(d)
+  const unchanged = () => {
+    const after = gitDir(d)
+    delete after[emptyBlob]
+    assert.deepEqual(after, before)
+    assert.equal(g('status', '--porcelain'), status)
+  }
+  const saved = process.env.GIT_INDEX_FILE
+  try {
+    for (const preset of [undefined, path.join(d, '.git', 'index')]) {
+      if (preset) process.env.GIT_INDEX_FILE = preset
+      assert.equal(filesOf(d)[0].meta.isRename, true)
+      assert.equal(process.env.GIT_INDEX_FILE, preset)
+      unchanged()
+      assert.throws(() => filesOf(d, { maxBytes: 10 }), /Diff too large/)
+      assert.equal(process.env.GIT_INDEX_FILE, preset)
+      unchanged()
+    }
+  } finally {
+    if (saved === undefined) delete process.env.GIT_INDEX_FILE
+    else process.env.GIT_INDEX_FILE = saved
+  }
+})

@@ -34,7 +34,8 @@ git-diff-page [options] [--] <git diff args>
 
 Git runs any `git-*` command on your PATH, so `git diff-page` works too. Without git args it shows
 `-M -C HEAD` (uncommitted changes). Git flags and pathspecs go after `--`, for example
-`git-diff-page master -- src/`. Run `git-diff-page --help` for every flag.
+`git-diff-page master -- src/`. Run `git-diff-page --help` for every flag. A file moved with
+plain `mv` shows as a rename when git finds it similar enough to a deleted file.
 
 Blocks are marked as moved or copied from 3 non-blank lines and 120 non-whitespace characters up;
 change that with `--min-move-lines <n>` and `--min-move-chars <n>`.

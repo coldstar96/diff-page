@@ -1006,3 +1006,52 @@ test('file list counts sit left of the paths in aligned columns', async () => {
     fs.rmSync(d, { recursive: true, force: true })
   }
 })
+
+test('moved files show both paths and are tagged by what changed', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'page-mv-'))
+  try {
+    const g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' })
+    const put = (f, s) => {
+      fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true })
+      fs.writeFileSync(path.join(d, f), s)
+    }
+    const body = tag => lines(20, { 1: tag + ' 1', 2: tag + ' 2', 3: tag + ' 3', 4: tag + ' 4', 5: tag + ' 5', 6: tag + ' 6', 7: tag + ' 7', 8: tag + ' 8', 9: tag + ' 9', 10: tag + ' 10', 11: tag + ' 11', 12: tag + ' 12' })
+    g('init', '-q', '-b', 'main')
+    put('src/old/a.js', body('a'))
+    put('keep/before.js', body('b'))
+    put('up.js', body('u'))
+    put('c.js', body('c'))
+    g('add', '.')
+    g('commit', '-q', '-m', 'base')
+    fs.mkdirSync(path.join(d, 'src/new'))
+    fs.mkdirSync(path.join(d, 'lib'))
+    g('mv', 'src/old/a.js', 'src/new/a.js')
+    g('mv', 'keep/before.js', 'keep/after.js')
+    g('mv', 'up.js', 'lib/up.js')
+    put('src/new/a.js', body('a') + 'more\n')
+    put('c.js', body('c') + 'more\n')
+    put('d.js', body('c'))
+    g('add', '-A')
+    const f = path.join(out, 'moved.html')
+    const r = spawnSync('node', [BIN, '-C', d, '-F', f, '--', '--cached', '-M', '-C'], { encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+    const page = await open(f)
+    assert.deepEqual((await texts(page, '#files a')).sort(), ['c.js', 'd.js', 'keep/{before.js → after.js}', 'src/{old → new}/a.js', 'up.js → lib/up.js'].sort())
+    const paths = ['src/new/a.js', 'lib/up.js', 'keep/after.js', 'd.js']
+    const tags = () => Promise.all(paths.map(p => file(page, p).locator('.d2h-file-header .d2h-tag').textContent()))
+    const want = ['MOVED', 'MOVED', 'RENAMED', 'RENAMED']
+    assert.deepEqual(await tags(), want)
+    for (const mode of ['split', 'unified']) {
+      for (const p of paths) await file(page, p).locator('.dp-toggle').click()
+      assert.deepEqual(await tags(), want)
+      await page.locator(`#mode button[data-mode=${mode}]`).click()
+      assert.deepEqual(await tags(), want)
+      for (const p of paths) await file(page, p).locator('.dp-toggle').click()
+      assert.deepEqual(await tags(), want)
+    }
+    assert.deepEqual(page.bad, [])
+    await page.close()
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true })
+  }
+})

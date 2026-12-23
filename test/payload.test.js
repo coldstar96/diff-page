@@ -157,3 +157,16 @@ test('block offsets search forward from the previous match', () => {
   const [r1, r2] = buildPayload({ normal, full, title: 't', style: 'split' }).files[0].ranges
   assert.ok(r2.start > r1.start, `${r1.start} < ${r2.start}`)
 })
+
+test('a renamed file is labelled with its old and new path', () => {
+  const dir = repo({
+    before: { 'src/old/a.js': lines(10), 'c.js': lines(10, { 1: 'copy source' }) },
+    after: { 'c.js': lines(10, { 1: 'changed source' }), 'd.js': lines(10, { 1: 'copy source' }) },
+  })
+  fs.mkdirSync(path.join(dir, 'src/new'))
+  fs.renameSync(path.join(dir, 'src/old/a.js'), path.join(dir, 'src/new/a.js'))
+  execFileSync('git', ['-C', dir, 'add', '-A'])
+  const files = build(dir, ['--cached', '-M', '-C']).files
+  assert.equal(files.find(f => f.path === 'd.js').meta.isCopy, true)
+  assert.deepEqual(files.map(f => [f.path, f.label]), [['c.js', undefined], ['d.js', undefined], ['src/new/a.js', 'src/{old → new}/a.js']])
+})
