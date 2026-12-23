@@ -74,13 +74,14 @@
 
   function buildList(box = el('details', { id: 'files' })) {
     const all = visible()
-    box.replaceChildren(el('summary', { text: `Files changed (${all.length})` }))
+    const rows = el('div', { class: 'dp-list' })
+    box.replaceChildren(el('summary', { text: `Files changed (${all.length})` }), rows)
     for (const [name, isTest] of [['Code', false], ['Tests', true]]) {
-      const ul = el('ul')
+      const ul = el('ul', { role: 'list' })
       for (const [f, i] of all) {
-        if (f.test === isTest) ul.append(el('li', {}, el('a', { href: '#dp-file-' + i, 'data-index': i, text: f.path }), ' ', counts(f.meta.addedLines, f.meta.deletedLines)))
+        if (f.test === isTest) ul.append(el('li', {}, counts(f.meta.addedLines, f.meta.deletedLines), ' ', el('a', { href: '#dp-file-' + i, 'data-index': i, text: f.path })))
       }
-      if (ul.children.length) box.append(el('h3', { text: name }), ul)
+      if (ul.children.length) rows.append(el('h3', { text: name }), ul)
     }
     return box
   }

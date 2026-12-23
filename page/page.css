@@ -62,10 +62,16 @@ a.dp-sha { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-siz
 #totals { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
 #totals [data-group=total] { margin-left: auto; font-weight: 600; }
 #totals strong { display: inline-block; min-width: 3.5em; }
-#files ul { margin: 2px 0 8px; padding-left: 18px; }
+.dp-list { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr); column-gap: .5em; }
+#files ul, #files li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
+#files ul { margin: 2px 0 8px; padding: 0; }
 #files li { overflow-wrap: anywhere; }
-#files h3 { margin: 8px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--dp-dim); }
+#files li a { justify-self: start; margin-left: .25em; }
+#files h3 { grid-column: 1 / -1; margin: 8px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--dp-dim); }
+#files ul + h3 { margin-top: 0; }
 .dp-counts { color: var(--dp-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dp-list .dp-counts { display: contents; }
+.dp-list .dp-add, .dp-list .dp-del { text-align: right; }
 
 .dp-file { margin-bottom: 16px; max-width: 100%; scroll-margin-top: var(--dp-top, 0px); }
 .dp-file .d2h-wrapper { background: none; }

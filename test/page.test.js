@@ -952,3 +952,57 @@ test('a label says how many more sources match, next to an arrow too', async () 
       assert.equal(await file(page, 'two/a.js').locator('path.dp-arrow-moved').count(), 1, style)
     })
 })
+
+test('file list counts sit left of the paths in aligned columns', async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'page-counts-'))
+  try {
+    const g = (...a) => execFileSync('git', ['-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8' })
+    const put = (name, n, tag) => {
+      fs.mkdirSync(path.dirname(path.join(d, name)), { recursive: true })
+      fs.writeFileSync(path.join(d, name), Array.from({ length: n }, (_, i) => `${tag} ${i}\n`).join(''))
+    }
+    const long = 'src/' + 'a-rather-long-directory-name/'.repeat(3) + 'module.js'
+    g('init', '-q', '-b', 'main')
+    put('a.js', 1, 'old')
+    put('big.js', 120, 'old')
+    put('tests/test_a.py', 15, 'old')
+    g('add', '.')
+    g('commit', '-q', '-m', 'base')
+    put('a.js', 1, 'new')
+    put('big.js', 1000, 'new')
+    put(long, 12, 'new')
+    put('tests/test_a.py', 2, 'new')
+    put('tests/test_b.py', 345, 'new')
+    g('add', '.')
+    g('commit', '-q', '-m', 'change')
+    const f = path.join(out, 'counts.html')
+    const r = spawnSync('node', [BIN, '-C', d, '-F', f, '--su', 'open', '--', 'HEAD~1..HEAD'], { encoding: 'utf8' })
+    assert.equal(r.status, 0, r.stderr)
+    const page = await open(f)
+    for (const width of [1400, 500]) {
+      await page.setViewportSize({ width, height: 900 })
+      const rows = await page.locator('#files li').evaluateAll(items => items.map(li => {
+        const rects = sel => {
+          const range = document.createRange()
+          range.selectNodeContents(li.querySelector(sel))
+          return [...range.getClientRects()].map(b => ({ left: b.left, right: b.right, top: b.top }))
+        }
+        return { add: rects('.dp-add')[0], del: rects('.dp-del')[0], link: rects('a')[0], lines: rects('a').length }
+      }))
+      assert.equal(rows.length, 5)
+      const same = (what, xs) => assert.ok(Math.max(...xs) - Math.min(...xs) < 0.5, `${width}px ${what}: ${xs}`)
+      same('added right edges', rows.map(x => x.add.right))
+      same('deleted right edges', rows.map(x => x.del.right))
+      same('path left edges', rows.map(x => x.link.left))
+      for (const x of rows) {
+        assert.ok(x.del.left - x.add.right > 0 && x.link.left - x.del.right > 0, `${width}px ${JSON.stringify(x)}`)
+        for (const c of [x.add, x.del]) assert.ok(Math.abs(c.top - x.link.top) < 2, `${width}px ${JSON.stringify(x)}`)
+      }
+      assert.equal(rows.some(x => x.lines > 1), width === 500)
+    }
+    assert.deepEqual(page.bad, [])
+    await page.close()
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true })
+  }
+})
